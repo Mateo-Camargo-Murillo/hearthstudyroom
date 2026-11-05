@@ -13,7 +13,7 @@ describe("preference gate", () => {
       false,
     );
     expect(result.rejectedPremium).toBe(true);
-    expect(result.preferences.lastRoom).toBe("rainy-library");
+    expect(result.preferences.lastRoom).toBe("rainy-bedroom");
     expect(result.preferences.customFocusMinutes).toBeNull();
     expect(result.preferences.favouriteRooms).toEqual([]);
   });

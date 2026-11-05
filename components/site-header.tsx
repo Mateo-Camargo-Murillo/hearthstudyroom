@@ -8,9 +8,9 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/co
 import { ThemeToggle } from "@/components/theme-toggle";
 
 const links = [
-  { href: "/study", label: "Study room" },
-  { href: "/dashboard", label: "Dashboard" },
-  { href: "/pricing", label: "Pricing" },
+  { href: "/study", label: "Rooms" },
+  { href: "/dashboard", label: "My Progress" },
+  { href: "/pricing", label: "Premium" },
 ];
 
 export function SiteHeader() {
@@ -40,7 +40,7 @@ export function SiteHeader() {
             <Button variant="outline" asChild><Link href="/account">Account</Link></Button>
           ) : (
             <>
-              <Button variant="ghost" asChild><Link href="/login">Log in</Link></Button>
+              <Button variant="ghost" asChild><Link href="/login">Login</Link></Button>
               <Button className="h-9" asChild><Link href="/signup">Create account</Link></Button>
             </>
           )}
@@ -63,7 +63,7 @@ export function SiteHeader() {
                   <Button asChild><Link href="/account">Account</Link></Button>
                 ) : (
                   <>
-                    <Button variant="outline" asChild><Link href="/login">Log in</Link></Button>
+                    <Button variant="outline" asChild><Link href="/login">Login</Link></Button>
                     <Button asChild><Link href="/signup">Create account</Link></Button>
                   </>
                 )}

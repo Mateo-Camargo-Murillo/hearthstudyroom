@@ -1,4 +1,4 @@
-import { isFreeRoom, ROOMS } from "@/lib/rooms";
+import { isFreeRoom, resolveRoomId, ROOMS } from "@/lib/rooms";
 import { isFreeSound, SOUNDS } from "@/lib/sounds";
 import { DEFAULT_PREFERENCES, type Preferences, type StudyRoutine, type TimerPreset } from "@/lib/types";
 
@@ -21,7 +21,7 @@ export function sanitizePreferences(input: unknown, premium: boolean): { prefere
   const theme = source.theme;
   if (theme === "light" || theme === "dark" || theme === "system") base.theme = theme;
 
-  const lastRoom = typeof source.lastRoom === "string" ? source.lastRoom : base.lastRoom;
+  const lastRoom = resolveRoomId(typeof source.lastRoom === "string" ? source.lastRoom : base.lastRoom);
   if (ROOM_IDS.has(lastRoom) && (premium || isFreeRoom(lastRoom))) base.lastRoom = lastRoom;
   else if (ROOM_IDS.has(lastRoom) && !premium) rejectedPremium = true;
 
@@ -84,7 +84,8 @@ export function sanitizePreferences(input: unknown, premium: boolean): { prefere
     if (!premium) rejectedPremium = true;
     else {
       base.favouriteRooms = source.favouriteRooms
-        .filter((id): id is string => typeof id === "string" && ROOM_IDS.has(id))
+        .filter((id): id is string => typeof id === "string" && ROOM_IDS.has(resolveRoomId(id)))
+        .map((id) => resolveRoomId(id))
         .slice(0, 8);
     }
   }

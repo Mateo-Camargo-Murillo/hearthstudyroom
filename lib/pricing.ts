@@ -14,7 +14,7 @@ export const PLANS = {
 };
 
 export const COMPARISON = [
-  ["Three study rooms", "Eleven study rooms, including favourites"],
+  ["Three study rooms", "Ten study rooms, including favourites"],
   ["25 / 5 / 15 minute timer", "Custom durations, presets, and routines"],
   ["One sound at a time", "A mixer with its own slider for each sound"],
   ["Today and this week", "Heatmap, monthly hours, streaks, and goals"],
@@ -25,7 +25,7 @@ export const COMPARISON = [
 export const FAQS = [
   {
     q: "Can I study without an account?",
-    a: "Yes. The Rainy Library, Cozy Bedroom, and Night Café, the classic timer, three sounds, and a task list all work for a guest. Those settings stay in this browser until you create an account.",
+    a: "Yes. Rainy Bedroom, Midnight Library, and Night Café, the classic timer, three sounds, and a task list all work for a guest. Those settings stay in this browser until you create an account.",
   },
   {
     q: "When does Premium actually turn on?",

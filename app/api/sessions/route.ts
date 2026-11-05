@@ -9,7 +9,7 @@ export async function POST(request: Request) {
   const body = asRecord(await readJson(request));
   if (!body) return bad("invalid", "The session could not be read.", 400);
   const phase: Phase = body.phase === "short_break" || body.phase === "long_break" ? body.phase : "focus";
-  const roomId = typeof body.roomId === "string" && getRoom(body.roomId) ? body.roomId : "rainy-library";
+  const roomId = typeof body.roomId === "string" && getRoom(body.roomId) ? getRoom(body.roomId)!.id : "rainy-bedroom";
   const plannedSeconds = numberIn(body.plannedSeconds, 1, 180 * 60);
   const elapsedSeconds = numberIn(body.elapsedSeconds, 0, 8 * 60 * 60);
   const startedAt = dateIso(body.startedAt);

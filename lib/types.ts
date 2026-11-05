@@ -89,7 +89,7 @@ export type Viewer = {
 
 export const DEFAULT_PREFERENCES: Preferences = {
   theme: "system",
-  lastRoom: "rainy-library",
+  lastRoom: "rainy-bedroom",
   timerAutoSwitch: true,
   notificationsEnabled: false,
   soundVolumes: { rain: 0.55, fireplace: 0.45, cafe: 0.4 },

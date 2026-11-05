@@ -6,7 +6,7 @@ function session(endedAt: string, minutes: number, completed = true): StudySessi
   const ended = new Date(endedAt);
   return {
     id: endedAt,
-    roomId: "rainy-library",
+    roomId: "rainy-bedroom",
     phase: "focus",
     plannedSeconds: minutes * 60,
     elapsedSeconds: minutes * 60,

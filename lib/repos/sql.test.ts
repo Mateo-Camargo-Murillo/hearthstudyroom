@@ -31,7 +31,7 @@ describe("database entitlement trigger", () => {
     const requested = sanitizePreferences({ lastRoom: "ocean-view", customFocusMinutes: 40, favouriteRooms: ["ocean-view"] }, true);
     await savePreferences(userId, requested.preferences);
     const stored = await getPreferences(userId);
-    expect(stored.lastRoom).toBe("rainy-library");
+    expect(stored.lastRoom).toBe("rainy-bedroom");
     expect(stored.customFocusMinutes).toBeNull();
     expect(stored.favouriteRooms).toEqual([]);
 

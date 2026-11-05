@@ -34,7 +34,7 @@ Copy `.env.example` to `.env.local` when you are ready to connect Supabase or St
 
 Free:
 
-- Rainy Library, Cozy Bedroom, and Night Café
+- Rainy Bedroom, Midnight Library, and Night Café
 - 25 minute focus, 5 minute short break, 15 minute long break
 - Start, pause, resume, and reset
 - Optional browser notification when a phase ends
@@ -46,7 +46,7 @@ Free:
 
 Premium, after a confirmed subscription:
 
-- Snowy Cabin, Paris Apartment, Japanese Garden, Dark Academia Library, Ocean View, Forest Cottage, Midnight Observatory, and Autumn Coffee Shop
+- Snowy Cabin, Japanese Garden, Paris Apartment, Forest Cottage, Autumn Library, Ocean View, and Midnight Observatory
 - Favourites
 - Mixer: heavy rain, thunderstorm, fireplace, ocean, forest birds, wind, keyboard, white noise, and brown noise, each with its own slider (up to six at once)
 - Custom durations, saved presets, long-break frequency, and a weekly routine
@@ -108,7 +108,7 @@ These are not finished, and they are labeled as such in the product:
 
 - Privacy, terms, and the subscription policy are drafts. They need a lawyer. They do not claim that compliance was reviewed.
 - The contact form stores a message. It does not send email. Choose a public contact address.
-- Sounds are synthesized, not field recordings. Room art is illustration, not photography. Replace either if you license something else.
+- Sounds are synthesized, not field recordings. Room art is original painted illustration in `public/rooms`. Replace a file with the same name if you commission different art. The paintings are the rooms; they are not CSS gradients.
 - Email verification and password reset in the built-in database show the code on screen, because there is no mail provider. Supabase sends the real email.
 - There is no social login, team plan, or native app.
 - The “no ads” Premium line is a promise about a future ad placement. There are no ads now.

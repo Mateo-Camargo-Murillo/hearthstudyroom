@@ -38,7 +38,7 @@ create index email_tokens_user_idx on email_tokens (user_id, purpose);
 create table preferences (
   user_id text primary key references users (id) on delete cascade,
   theme text not null default 'system',
-  last_room text not null default 'rainy-library',
+  last_room text not null default 'rainy-bedroom',
   timer_auto_switch boolean not null default true,
   notifications_enabled boolean not null default false,
   sound_volumes jsonb not null default '{}'::jsonb,
@@ -144,11 +144,11 @@ begin
     return new;
   end if;
 
-  if new.last_room not in ('rainy-library', 'cozy-bedroom', 'night-cafe') then
-    if tg_op = 'UPDATE' and old.last_room in ('rainy-library', 'cozy-bedroom', 'night-cafe') then
+  if new.last_room not in ('rainy-bedroom', 'midnight-library', 'night-cafe') then
+    if tg_op = 'UPDATE' and old.last_room in ('rainy-bedroom', 'midnight-library', 'night-cafe') then
       new.last_room := old.last_room;
     else
-      new.last_room := 'rainy-library';
+      new.last_room := 'rainy-bedroom';
     end if;
   end if;
 
