@@ -1,0 +1,125 @@
+# Hearth
+
+Hearth is a virtual study room. You pick a room, start a timer, play a little weather, and keep a short list of what you came to do.
+
+The free rooms work without an account. An account keeps that desk across devices. Premium, once Stripe confirms it, opens the rest of the rooms, a sound mixer, custom timers, and a longer study record.
+
+## How it is built
+
+- Next.js, TypeScript, Tailwind, and shadcn/ui
+- Rooms are original SVG and CSS scenes. Sounds are synthesized in the browser with the Web Audio API. Nothing is copied from another product, and nothing plays until you press play.
+- The timer stores an end timestamp. Hiding the tab does not stretch or shrink the minute.
+- Accounts and study data use Supabase when `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and, for billing and contact, `SUPABASE_SERVICE_ROLE_KEY` are set.
+- Until those are set, Hearth uses its own tables: PGlite in local development, and the hosted Postgres database when this app is published. Passwords are hashed. Sessions live in an httpOnly cookie.
+- Premium is stored as a subscription row. API routes reject premium settings for free accounts, and database triggers strip those fields if a write gets past the API. Stripe webhooks are verified with the webhook secret. The checkout success page does not unlock Premium by itself.
+
+## Run it locally
+
+```bash
+npm install
+npm run dev
+```
+
+Open http://127.0.0.1:3457
+
+```bash
+npm test
+npm run typecheck
+npm run lint
+```
+
+Copy `.env.example` to `.env.local` when you are ready to connect Supabase or Stripe. Leave the secrets empty and the free study room, local accounts, and the built-in database still work. Checkout will explain that Stripe is not connected, and Premium stays locked.
+
+## Plans
+
+Free:
+
+- Rainy Library, Cozy Bedroom, and Night Café
+- 25 minute focus, 5 minute short break, 15 minute long break
+- Start, pause, resume, and reset
+- Optional browser notification when a phase ends
+- Optional automatic switch into the next phase
+- Rain, fireplace, or café, one at a time, with volume
+- A task list
+- Today and this week, plus the current streak once you have an account
+- Guest settings stay in this browser
+
+Premium, after a confirmed subscription:
+
+- Snowy Cabin, Paris Apartment, Japanese Garden, Dark Academia Library, Ocean View, Forest Cottage, Midnight Observatory, and Autumn Coffee Shop
+- Favourites
+- Mixer: heavy rain, thunderstorm, fireplace, ocean, forest birds, wind, keyboard, white noise, and brown noise, each with its own slider (up to six at once)
+- Custom durations, saved presets, long-break frequency, and a weekly routine
+- Monthly hours, a heatmap, longest streak, average focus length, completed tasks, and personal goals
+- Lists, priorities, and due dates
+
+Prices, in CAD:
+
+- Monthly: $4.99
+- Yearly: $39.99
+
+Cancel in the Stripe customer portal. If the paid period has not ended, Premium stays on until that date. A failed renewal keeps Premium only until the current period ends. Deleting an account cancels the Stripe subscription first, then removes the Hearth data.
+
+## Supabase
+
+1. Create a project.
+2. Run `supabase/migrations/001_init.sql` in the SQL editor. It creates profiles, preferences, tasks, study sessions, goals, Stripe customers, subscriptions, and webhook idempotency, with Row Level Security. Billing tables have no client write policies. A trigger on `auth.users` creates the profile rows, and further triggers keep premium columns empty unless the subscription row says the person still has access.
+3. In Authentication, enable email/password and the confirmation and reset emails.
+4. Set `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` in the server environment. Do not expose the service role key to the browser. Hearth reads these only on the server.
+5. Add `http://127.0.0.1:3457/auth/callback` (and the production URL) to the Supabase redirect allow list.
+
+Switching an existing preview from the built-in database to Supabase starts a new user store. Export anything you need first.
+
+## Stripe test mode
+
+1. Create a product with two recurring prices in CAD: $4.99 monthly and $39.99 yearly.
+2. Set `STRIPE_SECRET_KEY`, `STRIPE_PRICE_MONTHLY`, and `STRIPE_PRICE_YEARLY`.
+3. Turn on the Customer Portal in the Stripe dashboard, with cancellation allowed at period end.
+4. Point a webhook at `/api/stripe/webhook` for:
+   - `checkout.session.completed`
+   - `customer.subscription.created`
+   - `customer.subscription.updated`
+   - `customer.subscription.deleted`
+   - `invoice.paid`
+   - `invoice.payment_failed`
+5. Set `STRIPE_WEBHOOK_SECRET` from that endpoint. For local forwarding:
+
+```bash
+stripe listen --forward-to localhost:3457/api/stripe/webhook
+```
+
+Use card `4242 4242 4242 4242` in test mode. Hearth never stores card numbers. Checkout is Stripe’s hosted page.
+
+One Stripe customer is created per account, with an idempotency key. The success page polls and may ask the server to re-read that customer’s subscriptions from Stripe. The redirect alone is not trusted. Renewals, failures, and cancellations are applied when the signed webhook arrives, including when the person is not on the site.
+
+Set `APP_URL` to the public origin so checkout and email links return to the right host.
+
+## Deploy
+
+The app expects `npm run build`, which runs `next build` and then `scripts/migrate.mjs`. The migration script applies `migrations/*.sql` when `DATABASE_URL` is set, and does nothing when it is not.
+
+On a host you run yourself, set the environment variables from `.env.example`, run the Supabase SQL if you use Supabase, and start `npm run start`. Put the Stripe webhook on the public `/api/stripe/webhook` URL.
+
+Publishing from Cursor can attach the Postgres database declared in `cursor-app.json`. That database is the built-in account store until Supabase variables are present.
+
+## Before a real launch
+
+These are not finished, and they are labeled as such in the product:
+
+- Privacy, terms, and the subscription policy are drafts. They need a lawyer. They do not claim that compliance was reviewed.
+- The contact form stores a message. It does not send email. Choose a public contact address.
+- Sounds are synthesized, not field recordings. Room art is illustration, not photography. Replace either if you license something else.
+- Email verification and password reset in the built-in database show the code on screen, because there is no mail provider. Supabase sends the real email.
+- There is no social login, team plan, or native app.
+- The “no ads” Premium line is a promise about a future ad placement. There are no ads now.
+- Audiovisual code is delivered to the browser. Saved premium data, goals, and subscription status are enforced on the server.
+
+## Scripts
+
+| Script | What it does |
+| --- | --- |
+| `npm run dev` | Dev server on port 3457 |
+| `npm test` | Timer, entitlement, stats, preference, and database tests |
+| `npm run typecheck` | TypeScript |
+| `npm run lint` | ESLint |
+| `npm run build` | Production build and database migrations |
