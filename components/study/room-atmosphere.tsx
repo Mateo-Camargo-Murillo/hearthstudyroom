@@ -396,13 +396,13 @@ function seedRain(openings: Opening[], scale: number): RainDrop[] {
               : 40 + Math.random() * 16
           : 7 + Math.random() * 10,
         width: heavy ? (far ? 0.7 + Math.random() * 0.18 : mid ? 0.88 + Math.random() * 0.2 : 1.05 + Math.random() * 0.25) : 0.5,
-        depthAlpha: heavy ? (far ? 0.14 + Math.random() * 0.08 : mid ? 0.22 + Math.random() * 0.1 : 0.32 + Math.random() * 0.1) : 0,
+        depthAlpha: heavy ? (far ? 0.18 + Math.random() * 0.08 : mid ? 0.26 + Math.random() * 0.1 : 0.36 + Math.random() * 0.1) : 0,
         home: opening,
         heavy,
       });
     };
     for (let i = 0; i < count; i += 1) spawn(false);
-    for (let i = 0; i < count * 2; i += 1) spawn(true);
+    for (let i = 0; i < Math.round(count * 2.6); i += 1) spawn(true);
   }
   return drops;
 }
@@ -446,7 +446,7 @@ function drawBeads(pen: CanvasRenderingContext2D, beads: GlassBead[], dt: number
 
 function drawRain(pen: CanvasRenderingContext2D, drops: RainDrop[], dt: number, amount: number) {
   const heavy = amount > 0.7;
-  const pace = heavy ? 1.32 : 0.75 + amount;
+  const pace = heavy ? 1.46 : 0.75 + amount;
   const slant = heavy ? 0.05 : 0.04;
   for (const drop of drops) {
     if (drop.heavy && !heavy) continue;

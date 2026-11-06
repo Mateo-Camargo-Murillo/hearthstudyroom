@@ -15,7 +15,7 @@ const GLASS_BOTTOM = 392;
 const LEVELS: Record<Exclude<RainIntensity, "off">, { streaks: number; beads: number; pace: number; wind: number }> = {
   light: { streaks: 26, beads: 14, pace: 0.62, wind: 0.02 },
   // Dense, but each streak stays thin. A few beads cling to the outside of the glass.
-  heavy: { streaks: 300, beads: 14, pace: 1.42, wind: 0.07 },
+  heavy: { streaks: 390, beads: 18, pace: 1.55, wind: 0.07 },
 };
 
 type Drop = {
@@ -255,7 +255,7 @@ function makeDrop(clinging: boolean, heavy = false): Drop {
       impact: 50 + Math.random() * (GLASS_BOTTOM - 90),
       clinging: false,
       stick: Math.random() < 0.12,
-      alpha: far ? 0.16 + Math.random() * 0.1 : mid ? 0.28 + Math.random() * 0.1 : 0.4 + Math.random() * 0.14,
+      alpha: far ? 0.2 + Math.random() * 0.1 : mid ? 0.32 + Math.random() * 0.1 : 0.44 + Math.random() * 0.12,
     };
   }
   return {
