@@ -1,3 +1,5 @@
+import { startPiece } from "@/lib/audio/music";
+import type { MusicId } from "@/lib/music";
 import type { SoundId } from "@/lib/sounds";
 
 type Stop = () => void;
@@ -13,6 +15,9 @@ export class SoundEngine {
   private master: GainNode | null = null;
   private layers = new Map<string, Layer>();
   private noiseCache = new Map<string, AudioBuffer>();
+  private musicGain: GainNode | null = null;
+  private musicId: MusicId | null = null;
+  private musicStop: Stop | null = null;
 
   contextState() {
     return this.context?.state ?? "none";
@@ -65,6 +70,23 @@ export class SoundEngine {
     this.layers.clear();
   }
 
+  playMusic(id: MusicId, volume: number) {
+    const context = this.ensure();
+    const gain = this.ensureMusic(context);
+    aim(context, gain, Math.min(1, Math.max(0, volume)) * 0.85);
+    if (this.musicId === id && this.musicStop) return;
+    this.musicStop?.();
+    this.musicId = id;
+    this.musicStop = startPiece(context, gain, id);
+  }
+
+  stopMusic() {
+    this.musicStop?.();
+    this.musicStop = null;
+    this.musicId = null;
+    if (this.musicGain && this.context) aim(this.context, this.musicGain, 0);
+  }
+
   chime() {
     const context = this.ensure();
     const now = context.currentTime;
@@ -93,6 +115,19 @@ export class SoundEngine {
       this.master = master;
     }
     return this.context;
+  }
+
+  private ensureMusic(context: AudioContext) {
+    if (this.musicGain) return this.musicGain;
+    const gain = context.createGain();
+    gain.gain.value = 0.0001;
+    const filter = context.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = 2200;
+    gain.connect(filter);
+    filter.connect(context.destination);
+    this.musicGain = gain;
+    return gain;
   }
 
   private buffer(context: AudioContext, id: SoundId) {

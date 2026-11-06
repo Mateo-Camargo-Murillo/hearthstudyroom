@@ -38,7 +38,7 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { getSoundEngine } from "@/lib/audio/engine";
-import { MUSIC_CATEGORIES, TRACKS } from "@/lib/music";
+import { isMusicId, MUSIC_PIECES, type MusicId } from "@/lib/music";
 import { loadGuest, loadTimerSnapshot, saveGuest, saveTimerSnapshot, type GuestState } from "@/lib/guest-store";
 import { timerConfigFor } from "@/lib/preferences";
 import { PLANS } from "@/lib/pricing";
@@ -105,6 +105,9 @@ export function StudyApp() {
   const [rain, setRain] = useState<RainChoice>("on");
   const [rainStyle, setRainStyle] = useState<RainStyle>("steady");
   const [audioState, setAudioState] = useState("none");
+  const [musicId, setMusicId] = useState<MusicId>("rainy-lofi");
+  const [musicOn, setMusicOn] = useState(false);
+  const [musicVolume, setMusicVolume] = useState(0.6);
   const [panel, setPanel] = useState<"timer" | "sounds" | "tasks" | "rooms" | "music" | "settings" | null>(null);
   const [upgrade, setUpgrade] = useState<string | null>(null);
   const [intervalChoice, setIntervalChoice] = useState<"month" | "year">("year");
@@ -184,6 +187,10 @@ export function StudyApp() {
     const storedStyle = window.localStorage.getItem("hearth.rainStyle");
     if (storedStyle === "steady" || storedStyle === "heavy" || storedStyle === "thunder" || storedStyle === "hurricane") setRainStyle(storedStyle);
     else if (storedRain === "heavy") setRainStyle("heavy");
+    const storedMusic = window.localStorage.getItem("hearth.music");
+    if (isMusicId(storedMusic)) setMusicId(storedMusic);
+    const storedMusicVolume = Number(window.localStorage.getItem("hearth.musicVolume"));
+    if (Number.isFinite(storedMusicVolume)) setMusicVolume(Math.min(1, Math.max(0, storedMusicVolume)));
   }, []);
 
   useEffect(() => {
@@ -271,6 +278,18 @@ export function StudyApp() {
       setAudioState(engine.contextState());
     }).catch(() => setAudioState("blocked"));
   }, [prefs.activeSounds, prefs.soundVolumes, prefs.masterVolume, premium, ready]);
+
+  useEffect(() => {
+    if (!ready) return;
+    const engine = getSoundEngine();
+    if (!musicOn) {
+      engine.stopMusic();
+      return;
+    }
+    engine.playMusic(musicId, musicVolume);
+  }, [ready, musicOn, musicId, musicVolume]);
+
+  useEffect(() => () => getSoundEngine().stopMusic(), []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -378,6 +397,33 @@ export function StudyApp() {
     setRainStyle(next);
     chooseRainStyle(next);
     setStoredRain("on");
+  }
+
+  async function chooseMusic(id: MusicId) {
+    const engine = getSoundEngine();
+    try {
+      await engine.resume();
+    } catch {
+      setAudioState("blocked");
+      toast("The browser blocked the music. Press play again.");
+      return;
+    }
+    setMusicId(id);
+    setMusicOn(true);
+    engine.playMusic(id, musicVolume);
+    setAudioState(engine.contextState());
+    window.localStorage.setItem("hearth.music", id);
+  }
+
+  function pauseMusic() {
+    getSoundEngine().stopMusic();
+    setMusicOn(false);
+  }
+
+  function setMusicLevel(volume: number) {
+    const next = Math.min(1, Math.max(0, volume));
+    setMusicVolume(next);
+    window.localStorage.setItem("hearth.musicVolume", String(next));
   }
 
   async function toggleSound(id: SoundId) {
@@ -673,14 +719,34 @@ export function StudyApp() {
               )}
               {panel === "music" && (
                 <div className="space-y-3">
-                  <p className="font-heading text-2xl">Music</p>
-                  <div className="space-y-2 text-sm text-[#f6efe4]/75">
-                    <p>No music is in the room yet. Weather still plays rain, fire, and the café. Nothing here will pretend to be a song.</p>
-                    {TRACKS.length > 0 && <p>{TRACKS.length} tracks are ready.</p>}
-                    <p>The shelves waiting for a licensed library:</p>
-                    <ul className="list-disc space-y-1 pl-4">
-                      {MUSIC_CATEGORIES.map((category) => <li key={category}>{category}</li>)}
-                    </ul>
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="font-heading text-2xl">Music</p>
+                    <button type="button" className="desk-chip" onClick={() => { if (musicOn) pauseMusic(); else void chooseMusic(musicId); }} aria-pressed={musicOn}>
+                      {musicOn ? <Pause className="size-4" /> : <Play className="size-4" />}
+                      {musicOn ? "Pause" : "Play"}
+                    </button>
+                  </div>
+                  <p className="text-sm text-[#f6efe4]/75">Original pieces for the room, played in the browser. Closing this panel leaves the music on.</p>
+                  <label className="block text-sm">
+                    Music volume
+                    <Slider className="mt-2" min={0} max={100} value={[Math.round(musicVolume * 100)]} onValueChange={(value) => setMusicLevel((value[0] ?? 0) / 100)} aria-label="Music volume" />
+                  </label>
+                  <div className="space-y-2">
+                    {MUSIC_PIECES.map((piece) => {
+                      const selected = piece.id === musicId;
+                      return (
+                        <button
+                          key={piece.id}
+                          type="button"
+                          aria-pressed={selected && musicOn}
+                          className={`w-full rounded-2xl border px-3 py-2 text-left ${selected ? "border-[#e7c27a] bg-[#e7c27a]/12" : "border-[#e7c27a]/20"}`}
+                          onClick={() => chooseMusic(piece.id)}
+                        >
+                          <span className="block text-sm font-medium">{piece.title}</span>
+                          <span className="block text-xs text-[#f6efe4]/65">{piece.description}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -774,7 +840,7 @@ export function StudyApp() {
               </div>
               <nav className="plaque flex max-w-full items-center gap-0.5 overflow-x-auto rounded-[1.7rem] p-1" aria-label="Study controls">
                 <DockButton label="Study timer" short="Timer" pressed={panel === "timer"} onClick={() => setPanel((current) => current === "timer" ? null : "timer")}><Timer className="size-4" /></DockButton>
-                <DockButton label="Music" short="Music" pressed={panel === "music"} onClick={() => setPanel((current) => current === "music" ? null : "music")}><Music2 className="size-4" /></DockButton>
+                <DockButton label="Music" short="Music" pressed={musicOn || panel === "music"} onClick={() => { if (!musicOn) { void chooseMusic(musicId); setPanel("music"); return; } setPanel((current) => current === "music" ? null : "music"); }}><Music2 className="size-4" /></DockButton>
                 <DockButton label="Weather and ambience" short="Weather" pressed={panel === "sounds"} onClick={() => setPanel((current) => current === "sounds" ? null : "sounds")}><CloudRain className="size-4" /></DockButton>
                 <DockButton label="Tasks" short="Tasks" pressed={panel === "tasks"} onClick={() => setPanel((current) => current === "tasks" ? null : "tasks")}><ListTodo className="size-4" /></DockButton>
                 <DockButton label="Study rooms" short="Rooms" pressed={panel === "rooms"} onClick={() => setPanel((current) => current === "rooms" ? null : "rooms")}><LayoutGrid className="size-4" /></DockButton>
