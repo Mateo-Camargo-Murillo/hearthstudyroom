@@ -5,7 +5,7 @@ import type { LifeMotion } from "@/components/study/midnight-life";
 
 const IMAGE_W = 1280;
 const IMAGE_H = 720;
-const CUP_X = 858;
+const CUP_X = 842;
 const CUP_Y = 508;
 
 type Wisp = {
@@ -36,7 +36,7 @@ export function BedroomSteam({ motion }: { motion: LifeMotion }) {
     if (!view) return;
 
     const reduced = motion === "reduced";
-    const wisps = Array.from({ length: reduced ? 5 : 11 }, () => makeWisp(Math.random()));
+    const wisps = Array.from({ length: reduced ? 5 : 12 }, () => makeWisp(Math.random()));
     const buffer = document.createElement("canvas");
     buffer.width = IMAGE_W;
     buffer.height = IMAGE_H;
@@ -117,35 +117,35 @@ function makeWisp(ageRatio: number): Wisp {
 }
 
 function resetWisp(wisp: Wisp) {
-  wisp.x = CUP_X - 34 + Math.random() * 68;
-  wisp.y = CUP_Y + Math.random() * 10;
+  wisp.x = CUP_X - 10 + Math.random() * 20;
+  wisp.y = CUP_Y;
   wisp.age = 0;
-  wisp.life = 2.8 + Math.random() * 1.8;
-  wisp.rise = 110 + Math.random() * 55;
-  wisp.sway = 14 + Math.random() * 18;
+  wisp.life = 3.4 + Math.random() * 1.6;
+  wisp.rise = 108 + Math.random() * 42;
+  wisp.sway = 12 + Math.random() * 16;
   wisp.phase = Math.random() * Math.PI * 2;
-  wisp.size = 8 + Math.random() * 8;
+  wisp.size = 7 + Math.random() * 6;
 }
 
 function drawWisp(pen: CanvasRenderingContext2D, wisp: Wisp) {
-  for (let step = 0; step < 6; step += 1) {
-    const progress = wisp.age / wisp.life - step * 0.045;
+  for (let step = 0; step < 7; step += 1) {
+    const progress = wisp.age / wisp.life - step * 0.04;
     if (progress <= 0) continue;
     const rise = wisp.rise * (progress * (2 - progress));
-    const curl = Math.sin(wisp.phase + progress * 6.2) * wisp.sway * progress + Math.sin(wisp.phase * 1.6 + progress * 2.4) * 8 * progress;
+    const curl = Math.sin(wisp.phase + progress * 5.4) * wisp.sway * progress + Math.sin(wisp.phase * 1.7 + progress * 2.1) * 7 * progress;
     const x = wisp.x + curl;
     const y = wisp.y - rise;
     const fade = Math.sin(Math.min(1, progress) * Math.PI);
-    const tail = 1 - step / 6;
-    const alpha = fade * fade * 0.2 * tail;
-    const radius = (3.5 + progress * 14) * (0.45 + tail * 0.55);
-    const puff = pen.createRadialGradient(x, y, 0, x, y, radius);
-    puff.addColorStop(0, `rgba(244, 240, 234, ${alpha})`);
-    puff.addColorStop(0.55, `rgba(226, 220, 210, ${alpha * 0.35})`);
-    puff.addColorStop(1, "rgba(226, 220, 210, 0)");
-    pen.fillStyle = puff;
+    const tail = 1 - step / 7;
+    const alpha = fade * fade * 0.16 * tail;
+    const radius = wisp.size * (0.55 + progress * 1.7) * (0.7 + tail * 0.3);
+    const haze = pen.createRadialGradient(x, y, 0, x, y, radius);
+    haze.addColorStop(0, `rgba(214, 196, 168, ${alpha})`);
+    haze.addColorStop(0.45, `rgba(168, 146, 118, ${alpha * 0.45})`);
+    haze.addColorStop(1, "rgba(120, 96, 74, 0)");
+    pen.fillStyle = haze;
     pen.beginPath();
-    pen.ellipse(x, y, radius * 0.55, radius * 1.35, curl * 0.012, 0, Math.PI * 2);
+    pen.ellipse(x, y, radius * 0.62, radius * 1.25, curl * 0.01, 0, Math.PI * 2);
     pen.fill();
   }
 }
