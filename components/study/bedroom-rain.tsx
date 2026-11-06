@@ -12,7 +12,7 @@ const GLASS_RIGHT = 1276;
 const GLASS_BOTTOM = 408;
 
 const LEVELS: Record<Exclude<RainIntensity, "off">, { streaks: number; beads: number; pace: number; wind: number }> = {
-  steady: { streaks: 54, beads: 42, pace: 0.82, wind: 0.03 },
+  steady: { streaks: 72, beads: 48, pace: 0.9, wind: 0.035 },
   heavy: { streaks: 120, beads: 64, pace: 1.05, wind: 0.06 },
   hurricane: { streaks: 220, beads: 84, pace: 1.45, wind: 0.16 },
 };
@@ -41,13 +41,15 @@ export function BedroomRain({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const motionRef = useRef(motion);
   const stormRef = useRef(storm);
+  const intensityRef = useRef(intensity);
   motionRef.current = motion;
   stormRef.current = storm;
+  intensityRef.current = intensity;
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    if (motion === "off" || intensity === "off") {
+    if (motion === "off") {
       const view = canvas.getContext("2d");
       view?.clearRect(0, 0, canvas.width, canvas.height);
       canvas.dataset.lifeFrames = "0";
@@ -72,10 +74,9 @@ export function BedroomRain({
       const pen = buffer.getContext("2d");
       if (!pen) return;
 
-      const level = LEVELS[intensity];
-      const reduced = motion === "reduced";
-      const countScale = reduced ? 0.4 : 1;
-      const drops = seedDrops(Math.round(level.streaks * countScale), Math.round(level.beads * countScale));
+      let mode: RainIntensity = intensityRef.current;
+      let drops = mode === "off" ? [] : seedDropsFor(mode, motion === "reduced", false);
+      let presence = mode === "off" ? 0 : 0.04;
       let flashAge = -1;
       let bolt: { x: number; y: number }[] | null = null;
       let nextBolt = performance.now() + 6000 + Math.random() * 8000;
@@ -100,20 +101,43 @@ export function BedroomRain({
         if (stopped) return;
         const dt = Math.min(0.05, (now - last) / 1000);
         last = now;
+        const next = intensityRef.current;
+        const reduced = motionRef.current === "reduced";
+        if (next !== "off" && next !== mode) {
+          const entering = mode === "off";
+          mode = next;
+          drops = seedDropsFor(next, reduced, entering);
+        }
+        if (next === "off") mode = "off";
+        const target = next === "off" ? 0 : 1;
+        presence += (target - presence) * Math.min(1, dt * 3.2);
+        canvas.dataset.rain = next;
+        if (presence < 0.02 && next === "off") {
+          pen.clearRect(0, 0, IMAGE_W, IMAGE_H);
+          view.setTransform(1, 0, 0, 1, 0, 0);
+          view.clearRect(0, 0, canvas.width, canvas.height);
+          canvas.dataset.lifeFrames = "0";
+          canvas.dataset.lightning = "0";
+          handle = requestAnimationFrame(tick);
+          return;
+        }
         frames += 1;
         canvas.dataset.lifeFrames = String(frames);
-        const pace = level.pace * (motionRef.current === "reduced" ? 0.5 : 1);
+        const level = LEVELS[mode === "off" ? "steady" : mode];
+        const pace = level.pace * (reduced ? 0.5 : 1);
 
         pen.setTransform(1, 0, 0, 1, 0, 0);
         pen.globalCompositeOperation = "source-over";
+        pen.globalAlpha = 1;
         pen.clearRect(0, 0, IMAGE_W, IMAGE_H);
+        pen.globalAlpha = presence;
         stepDrops(pen, drops, dt, pace, level.wind);
 
         let pulse = 0;
-        if (stormRef.current && motionRef.current !== "reduced" && now > nextBolt) {
+        if (stormRef.current && !reduced && next !== "off" && now > nextBolt) {
           flashAge = 0;
           bolt = makeBolt();
-          const gap = intensity === "hurricane" ? 3200 + Math.random() * 3800 : 9000 + Math.random() * 12000;
+          const gap = next === "hurricane" ? 3200 + Math.random() * 3800 : 9000 + Math.random() * 12000;
           nextBolt = now + gap;
         }
         if (flashAge >= 0) {
@@ -126,8 +150,9 @@ export function BedroomRain({
             flashAge = -1;
             bolt = null;
           }
-          if (pulse > 0) drawLightning(pen, pulse, bolt);
+          if (pulse > 0) drawLightning(pen, pulse * presence, bolt);
         }
+        pen.globalAlpha = 1;
         pen.globalCompositeOperation = "destination-in";
         pen.drawImage(mask, 0, 0);
         canvas.dataset.lightning = pulse > 0.2 ? "1" : "0";
@@ -164,7 +189,7 @@ export function BedroomRain({
       stopped = true;
       cleanup();
     };
-  }, [intensity, motion]);
+  }, [motion]);
 
   return (
     <canvas
@@ -178,12 +203,22 @@ export function BedroomRain({
   );
 }
 
-function seedDrops(streaks: number, beads: number) {
+function seedDropsFor(intensity: Exclude<RainIntensity, "off">, reduced: boolean, fromTop: boolean) {
+  const level = LEVELS[intensity];
+  const scale = reduced ? 0.4 : 1;
+  return seedDrops(Math.round(level.streaks * scale), Math.round(level.beads * scale), fromTop);
+}
+
+function seedDrops(streaks: number, beads: number, fromTop = false) {
   const drops: Drop[] = [];
-  for (let i = 0; i < streaks; i += 1) drops.push(makeDrop(false));
+  for (let i = 0; i < streaks; i += 1) {
+    const drop = makeDrop(false);
+    if (fromTop) drop.y = -Math.random() * GLASS_BOTTOM;
+    drops.push(drop);
+  }
   for (let i = 0; i < beads; i += 1) {
     const drop = makeDrop(true);
-    drop.y = GLASS_BOTTOM * Math.random();
+    drop.y = fromTop ? -Math.random() * GLASS_BOTTOM * 0.45 : GLASS_BOTTOM * Math.random();
     drops.push(drop);
   }
   return drops;
@@ -194,13 +229,13 @@ function makeDrop(clinging: boolean): Drop {
   return {
     x,
     y: Math.random() * GLASS_BOTTOM,
-    speed: clinging ? 10 + Math.random() * 22 : 90 + Math.random() * 110,
-    length: clinging ? 18 + Math.random() * 28 : 5 + Math.random() * 8,
-    width: clinging ? 0.35 + Math.random() * 0.4 : Math.random() > 0.88 ? 0.7 : 0.35,
+    speed: clinging ? 12 + Math.random() * 26 : 140 + Math.random() * 150,
+    length: clinging ? 20 + Math.random() * 30 : 8 + Math.random() * 12,
+    width: clinging ? 0.45 + Math.random() * 0.45 : Math.random() > 0.85 ? 0.95 : 0.5,
     impact: 50 + Math.random() * (GLASS_BOTTOM - 90),
     clinging,
     stick: Math.random() < 0.38,
-    alpha: clinging ? 0.1 + Math.random() * 0.1 : 0.07 + Math.random() * 0.08,
+    alpha: clinging ? 0.2 + Math.random() * 0.14 : 0.22 + Math.random() * 0.16,
   };
 }
 

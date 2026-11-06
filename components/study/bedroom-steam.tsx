@@ -19,10 +19,12 @@ type Wisp = {
   size: number;
 };
 
-export function BedroomSteam({ motion }: { motion: LifeMotion }) {
+export function BedroomSteam({ motion, active = true }: { motion: LifeMotion; active?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const motionRef = useRef(motion);
+  const activeRef = useRef(active);
   motionRef.current = motion;
+  activeRef.current = active;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -47,6 +49,7 @@ export function BedroomSteam({ motion }: { motion: LifeMotion }) {
     let last = performance.now();
     let frames = 0;
     let handle = 0;
+    let presence = activeRef.current ? 0.04 : 0;
 
     const resize = () => {
       const parent = canvas.parentElement;
@@ -66,6 +69,17 @@ export function BedroomSteam({ motion }: { motion: LifeMotion }) {
       if (stopped) return;
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
+      const running = activeRef.current && motionRef.current !== "off";
+      presence += ((running ? 1 : 0) - presence) * Math.min(1, dt * 2.6);
+      canvas.dataset.active = running ? "1" : "0";
+      if (presence < 0.02 && !running) {
+        pen.clearRect(0, 0, IMAGE_W, IMAGE_H);
+        view.setTransform(1, 0, 0, 1, 0, 0);
+        view.clearRect(0, 0, canvas.width, canvas.height);
+        canvas.dataset.lifeFrames = "0";
+        handle = requestAnimationFrame(tick);
+        return;
+      }
       frames += 1;
       canvas.dataset.lifeFrames = String(frames);
       const pace = motionRef.current === "reduced" ? 0.55 : 1;
@@ -85,7 +99,9 @@ export function BedroomSteam({ motion }: { motion: LifeMotion }) {
       const offsetY = boxH * 0.6 - renderedH * 0.6;
       view.setTransform(dpr, 0, 0, dpr, 0, 0);
       view.clearRect(0, 0, boxW, boxH);
+      view.globalAlpha = presence;
       view.drawImage(buffer, offsetX, offsetY, renderedW, renderedH);
+      view.globalAlpha = 1;
       handle = requestAnimationFrame(tick);
     };
     handle = requestAnimationFrame(tick);
@@ -97,7 +113,7 @@ export function BedroomSteam({ motion }: { motion: LifeMotion }) {
     };
   }, [motion]);
 
-  return <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 z-[2]" aria-hidden data-life="bedroom-steam" data-motion={motion} />;
+  return <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 z-[2]" aria-hidden data-life="bedroom-steam" data-motion={motion} data-active={active ? "1" : "0"} />;
 }
 
 function makeWisp(ageRatio: number): Wisp {
