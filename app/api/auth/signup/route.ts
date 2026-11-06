@@ -7,8 +7,8 @@ import { normalizeEmail, readDisplayName, readPassword } from "@/lib/validators"
 
 export async function POST(request: Request) {
   if (!sameOrigin(request)) return bad("forbidden", "This action has to come from Hearth.", 403);
-  if (!rateLimit(clientKey(request, "signup"), 8, 60 * 60 * 1000).ok) {
-    return bad("rate_limited", "Too many accounts were started from this network. Try again later.", 429);
+  if (!rateLimit(clientKey(request, "signup"), 40, 60 * 60 * 1000).ok) {
+    return bad("rate_limited", "Too many accounts were started. Try again later.", 429);
   }
   const body = asRecord(await readJson(request));
   const email = normalizeEmail(body?.email);
@@ -16,6 +16,9 @@ export async function POST(request: Request) {
   const displayName = readDisplayName(body?.displayName);
   if (!email || !password || !displayName) {
     return bad("invalid", "Use a real email, a display name, and a password of at least 8 characters.", 400);
+  }
+  if (!rateLimit(`signup:${email}`, 4, 60 * 60 * 1000).ok) {
+    return bad("rate_limited", "Too many accounts were started for this email. Try again later.", 429);
   }
 
   if (supabaseConfigured()) {
@@ -46,7 +49,7 @@ export async function POST(request: Request) {
   return json({
     ok: true,
     authMode: result.authMode,
-    needsVerification: true,
-    previewCode: result.previewCode,
+    needsVerification: false,
+    previewCode: null,
   });
 }

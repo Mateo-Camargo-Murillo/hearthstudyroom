@@ -6,8 +6,8 @@ import { normalizeEmail, readDisplayName, readMessage } from "@/lib/validators";
 
 export async function POST(request: Request) {
   if (!sameOrigin(request)) return bad("forbidden", "This action has to come from Hearth.", 403);
-  if (!rateLimit(clientKey(request, "contact"), 5, 60 * 60 * 1000).ok) {
-    return bad("rate_limited", "Too many notes from this network. Try again later.", 429);
+  if (!rateLimit(clientKey(request, "contact"), 20, 60 * 60 * 1000).ok) {
+    return bad("rate_limited", "Too many notes. Try again later.", 429);
   }
   if (supabaseConfigured() && !supabaseAdminConfigured()) {
     return bad("unconfigured", "The contact form needs the Supabase service role before it can store messages.", 503);

@@ -18,8 +18,6 @@ export function AccountPanel() {
   const router = useRouter();
   const [me, setMe] = useState<Me | null>(null);
   const [name, setName] = useState("");
-  const [code, setCode] = useState("");
-  const [previewCode, setPreviewCode] = useState<string | null>(null);
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -68,17 +66,10 @@ export function AccountPanel() {
         <Button className="mt-3" onClick={() => void saveName(name)}>Save name</Button>
         <p className="mt-4 text-sm">{me.user.emailVerified ? "Email verified." : "Email not verified yet."}</p>
         {!me.user.emailVerified && me.authMode === "database" && (
-          <div className="mt-3 flex max-w-sm flex-col gap-2">
-            <Input id="verification-code" name="code" value={code} onChange={(event) => setCode(event.target.value)} placeholder="Verification code" aria-label="Verification code" />
-            <div className="flex gap-2">
-              <Button onClick={() => void confirmCode(code, refresh)}>Verify</Button>
-              <Button variant="outline" onClick={() => void resend(setPreviewCode)}>Send a new code</Button>
-            </div>
-            {previewCode && <p className="text-sm">Local preview code: {previewCode}. With Supabase this is emailed instead.</p>}
-          </div>
+          <p className="mt-3 text-sm text-muted-foreground">Sign out and sign in again to confirm this account. No verification code is shown, because no email service is connected.</p>
         )}
         {!me.user.emailVerified && me.authMode === "supabase" && (
-          <Button className="mt-3" variant="outline" onClick={() => void resend(() => toast("Check your email for the verification link."))}>Resend verification email</Button>
+          <Button className="mt-3" variant="outline" onClick={() => void resendEmail()}>Resend verification email</Button>
         )}
       </section>
 
@@ -131,30 +122,14 @@ async function saveName(displayName: string) {
   toast(response.ok ? "Name saved." : payload.message ?? "The name could not be saved.");
 }
 
-async function confirmCode(code: string, refresh: () => Promise<void>) {
-  const response = await fetch("/api/auth/verify", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ code }),
-  });
-  const payload = (await response.json()) as { message?: string };
-  if (!response.ok) toast(payload.message ?? "That code did not work.");
-  else {
-    toast("Email verified.");
-    await refresh();
-  }
-}
-
-async function resend(onCode: (code: string) => void) {
+async function resendEmail() {
   const response = await fetch("/api/auth/verify", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ action: "resend" }),
   });
-  const payload = (await response.json()) as { message?: string; previewCode?: string | null };
-  if (!response.ok) toast(payload.message ?? "A new code could not be sent.");
-  else if (payload.previewCode) onCode(payload.previewCode);
-  else onCode("");
+  const payload = (await response.json()) as { message?: string };
+  toast(response.ok ? "Check your email for the verification link." : payload.message ?? "A new link could not be sent.");
 }
 
 async function portal() {

@@ -12,8 +12,6 @@ export function rateLimit(key: string, limit: number, windowMs: number) {
   return { ok: true, remaining: limit - current.count };
 }
 
-export function clientKey(request: Request, action: string) {
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  const ip = forwarded || "local";
-  return `${action}:${ip}`;
+export function clientKey(_request: Request, action: string) {
+  return `${action}:shared`;
 }

@@ -6,7 +6,7 @@ import { getSubscription } from "@/lib/data";
 import * as sqlRepo from "@/lib/repos/sql";
 import { createSupabaseAdmin } from "@/lib/supabase/admin";
 import { createSupabaseServer } from "@/lib/supabase/server";
-import { randomToken, sha256, sixDigitCode } from "@/lib/tokens";
+import { randomToken, sha256 } from "@/lib/tokens";
 import { DEFAULT_ENTITLEMENT, type Viewer } from "@/lib/types";
 
 export const SESSION_COOKIE = "hearth_session";
@@ -70,11 +70,9 @@ export async function signUpLocal(input: { email: string; password: string; disp
     if (sqlRepo.isUniqueViolation(error)) return { error: "exists" as const };
     throw error;
   }
-  const code = sixDigitCode();
-  const expires = new Date(Date.now() + 1000 * 60 * 30);
-  await sqlRepo.saveEmailToken(userId, "verify", sha256(code), expires);
+  await sqlRepo.markEmailVerified(userId);
   await startLocalSession(userId);
-  return { error: null, previewCode: code, authMode: authMode() };
+  return { error: null, authMode: authMode() };
 }
 
 export async function signInLocal(email: string, password: string) {
@@ -82,6 +80,7 @@ export async function signInLocal(email: string, password: string) {
   if (!user) return { error: "invalid" as const };
   const match = await verifyPassword(password, user.password_hash);
   if (!match) return { error: "invalid" as const };
+  if (!user.email_verified_at) await sqlRepo.markEmailVerified(user.id);
   await startLocalSession(user.id);
   return { error: null };
 }
@@ -110,20 +109,6 @@ export async function verifyLocalEmail(userId: string, code: string) {
   if (!ok) return false;
   await sqlRepo.markEmailVerified(userId);
   return true;
-}
-
-export async function resendLocalVerification(userId: string) {
-  const code = sixDigitCode();
-  await sqlRepo.saveEmailToken(userId, "verify", sha256(code), new Date(Date.now() + 1000 * 60 * 30));
-  return code;
-}
-
-export async function requestLocalReset(email: string) {
-  const user = await sqlRepo.findUserByEmail(email);
-  if (!user) return null;
-  const code = sixDigitCode();
-  await sqlRepo.saveEmailToken(user.id, "reset", sha256(code), new Date(Date.now() + 1000 * 60 * 30));
-  return code;
 }
 
 export async function resetLocalPassword(email: string, code: string, password: string) {

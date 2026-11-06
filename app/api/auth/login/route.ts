@@ -7,13 +7,16 @@ import { normalizeEmail, readPassword } from "@/lib/validators";
 
 export async function POST(request: Request) {
   if (!sameOrigin(request)) return bad("forbidden", "This action has to come from Hearth.", 403);
-  if (!rateLimit(clientKey(request, "login"), 12, 15 * 60 * 1000).ok) {
+  if (!rateLimit(clientKey(request, "login"), 80, 15 * 60 * 1000).ok) {
     return bad("rate_limited", "Too many sign-in attempts. Wait a few minutes and try again.", 429);
   }
   const body = asRecord(await readJson(request));
   const email = normalizeEmail(body?.email);
   const password = typeof body?.password === "string" ? body.password : "";
   if (!email || !readPassword(password)) return bad("invalid", "Email or password is not valid.", 400);
+  if (!rateLimit(`login:${email}`, 8, 15 * 60 * 1000).ok) {
+    return bad("rate_limited", "Too many sign-in attempts. Wait a few minutes and try again.", 429);
+  }
 
   if (supabaseConfigured()) {
     const supabase = await createSupabaseServer();

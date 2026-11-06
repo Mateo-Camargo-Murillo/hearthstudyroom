@@ -28,7 +28,6 @@ export function SignupForm() {
   const router = useRouter();
   const params = useSearchParams();
   const next = safeNext(params.get("next"));
-  const [preview, setPreview] = useState<string | null>(null);
   return (
     <AuthShell title="Create an account" subtitle="Free rooms stay free. An account keeps tasks, settings, and a subscription on any device.">
       <form
@@ -46,9 +45,8 @@ export function SignupForm() {
             toast(payload.message ?? "The account could not be created.");
             return;
           }
-          if (payload.previewCode) setPreview(payload.previewCode);
           toast(payload.needsVerification ? "Account created. Verify your email before subscribing." : "Account created.");
-          if (!payload.previewCode) router.push(next);
+          router.push(next);
         }}
       >
         <Field name="displayName" label="Display name" />
@@ -56,12 +54,6 @@ export function SignupForm() {
         <Field name="password" label="Password" type="password" />
         <Button className="h-11" type="submit">Create account</Button>
       </form>
-      {preview && (
-        <p className="mt-4 rounded-2xl bg-accent/50 p-3 text-sm">
-          Local preview verification code: <strong>{preview}</strong>. No email server is connected, so it is shown once here. Enter it on the account page. With Supabase, this code is emailed and is not shown.
-        </p>
-      )}
-      {preview && <Button className="mt-3" variant="outline" onClick={() => router.push("/account")}>Go to account</Button>}
       <p className="mt-4 text-sm text-muted-foreground">Already have one? <Link className="underline" href={`/login?next=${encodeURIComponent(next)}`}>Log in</Link></p>
     </AuthShell>
   );
@@ -69,7 +61,6 @@ export function SignupForm() {
 
 export function ForgotForm() {
   const [note, setNote] = useState<string | null>(null);
-  const [code, setCode] = useState<string | null>(null);
   return (
     <AuthShell title="Reset a password" subtitle="We answer the same way whether or not the email is registered.">
       <form
@@ -86,7 +77,6 @@ export function ForgotForm() {
           if (!response.ok) toast(payload.message ?? "The reset could not be started.");
           else {
             toast("If an account exists, a reset is ready.");
-            setCode(payload.previewCode ?? null);
             setNote(payload.previewNote ?? "Check your email for the reset link.");
           }
         }}
@@ -95,7 +85,6 @@ export function ForgotForm() {
         <Button className="h-11" type="submit">Send reset</Button>
       </form>
       {note && <p className="mt-4 text-sm text-muted-foreground">{note}</p>}
-      {code && <p className="mt-2 text-sm">Reset code: <strong>{code}</strong>. Use it on the reset page. This only appears without Supabase.</p>}
       <p className="mt-4 text-sm"><Link className="underline" href="/reset-password">Enter a reset code</Link></p>
     </AuthShell>
   );

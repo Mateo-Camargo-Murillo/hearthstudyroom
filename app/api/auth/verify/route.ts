@@ -1,4 +1,4 @@
-import { getViewer, resendLocalVerification, verifyLocalEmail } from "@/lib/auth";
+import { getViewer, verifyLocalEmail } from "@/lib/auth";
 import { publicOrigin, sameOrigin, supabaseConfigured } from "@/lib/env";
 import { asRecord, bad, json, readJson } from "@/lib/http";
 import { rateLimit } from "@/lib/rate-limit";
@@ -30,8 +30,7 @@ export async function POST(request: Request) {
   }
 
   if (action === "resend") {
-    const previewCode = await resendLocalVerification(viewer.id);
-    return json({ ok: true, previewCode });
+    return json({ ok: true, previewCode: null });
   }
   const code = typeof body?.code === "string" ? body.code : "";
   const ok = await verifyLocalEmail(viewer.id, code);
