@@ -516,11 +516,12 @@ export function StudyApp() {
         <header className="absolute inset-x-0 top-0 z-20 flex items-center gap-2 px-3 py-3 md:px-5">
           <Link href="/" className="font-heading text-xl drop-shadow-[0_2px_8px_rgba(0,0,0,0.7)]">Hearth</Link>
           <span className="truncate text-sm text-[#f6efe4]/80 drop-shadow">{room.name}</span>
-          <div className="ml-auto flex items-center gap-1">
-            <button className="desk-chip" onClick={enterFocus}>Focus</button>
-            <button className="desk-chip px-2" onClick={() => void toggleFullscreen()} aria-label="Full screen"><Expand className="size-4" /></button>
+          <div className="plaque ml-auto flex items-center gap-0.5 rounded-full p-1" aria-label="Room controls">
+            <HeaderControl label="Settings" pressed={panel === "settings"} onClick={() => setPanel((current) => current === "settings" ? null : "settings")}><Settings className="size-4" /></HeaderControl>
+            <HeaderControl label="Focus mode" onClick={enterFocus}><Focus className="size-4" /></HeaderControl>
+            <HeaderControl label="Full screen" onClick={() => void toggleFullscreen()}><Expand className="size-4" /></HeaderControl>
             <ThemeButton />
-            <Link className="desk-chip" href={user ? "/account" : "/login"}>{user ? "Account" : "Login"}</Link>
+            <HeaderControl label={user ? "Account" : "Login"} href={user ? "/account" : "/login"}><UserRound className="size-4" /></HeaderControl>
           </div>
         </header>
       )}
@@ -534,7 +535,7 @@ export function StudyApp() {
       {showDesk && (
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-end p-3 md:p-5">
           <div className="pointer-events-auto flex max-h-[calc(100dvh-5.25rem)] w-full max-w-full flex-col items-end gap-2 md:max-h-[calc(100dvh-5.75rem)] md:w-max">
-          {menuOpen && panel && (
+          {panel && (
             <section className="plaque min-h-0 w-[min(calc(100vw-1.5rem),28rem)] max-w-full flex-auto self-end overflow-y-auto overscroll-contain rounded-3xl p-4 md:w-[min(calc(100vw-2.5rem),28rem)]" aria-label="Study tools">
               {panel === "timer" && (
                 <div className="space-y-3">
@@ -716,10 +717,6 @@ export function StudyApp() {
                       ))}
                     </div>
                   </div>
-                  <div className="flex items-center justify-between gap-3 text-sm">
-                    <span>Colour theme</span>
-                    <ThemeButton />
-                  </div>
                 </div>
               )}
               {panel === "rooms" && (
@@ -760,8 +757,8 @@ export function StudyApp() {
           )}
 
           {menuOpen ? (
-            <div className="plaque flex w-full max-w-[calc(100vw-1.5rem)] shrink-0 flex-col overflow-hidden rounded-[1.7rem] md:max-w-[calc(100vw-2.5rem)] md:w-auto md:flex-row md:items-stretch">
-              <div className={`flex min-w-0 items-center md:contents ${timerExpanded ? "flex-wrap justify-end" : "flex-nowrap"}`}>
+            <div className="flex w-max max-w-full shrink-0 flex-col items-end gap-2">
+              <div className="plaque rounded-[1.7rem]">
                 <TimerDock
                   remaining={remaining}
                   progress={progress}
@@ -774,19 +771,18 @@ export function StudyApp() {
                   onOpen={() => setPanel((current) => current === "timer" ? null : "timer")}
                   onExpanded={setTimerDock}
                 />
-                <ToolbarExtras className="md:hidden" user={user} settingsPressed={panel === "settings"} onSettings={() => setPanel((current) => current === "settings" ? null : "settings")} onFocus={enterFocus} onHide={() => setMenu(false)} />
               </div>
-              <div className="flex min-w-0 items-stretch border-t border-[#e7c27a]/25 md:border-t-0 md:border-l">
-                <nav className="grid min-w-0 flex-1 grid-cols-6 items-center gap-0.5 overflow-x-auto p-1 max-md:[&_a]:w-full max-md:[&_a]:min-w-0 max-md:[&_button]:w-full max-md:[&_button]:min-w-0 md:flex md:w-auto md:flex-none md:items-center" aria-label="Study controls">
-                  <DockButton label="Study timer" short="Timer" pressed={panel === "timer"} onClick={() => setPanel((current) => current === "timer" ? null : "timer")}><Timer className="size-4" /></DockButton>
-                  <DockButton label="Music" short="Music" pressed={panel === "music"} onClick={() => setPanel((current) => current === "music" ? null : "music")}><Music2 className="size-4" /></DockButton>
-                  <DockButton label="Weather and ambience" short="Weather" pressed={panel === "sounds"} onClick={() => setPanel((current) => current === "sounds" ? null : "sounds")}><CloudRain className="size-4" /></DockButton>
-                  <DockButton label="Tasks" short="Tasks" pressed={panel === "tasks"} onClick={() => setPanel((current) => current === "tasks" ? null : "tasks")}><ListTodo className="size-4" /></DockButton>
-                  <DockButton label="Study rooms" short="Rooms" pressed={panel === "rooms"} onClick={() => setPanel((current) => current === "rooms" ? null : "rooms")}><LayoutGrid className="size-4" /></DockButton>
-                  <DockButton label="Study statistics" short="Stats" pressed={false} href="/dashboard"><BarChart3 className="size-4" /></DockButton>
-                </nav>
-                <ToolbarExtras className="hidden border-l border-[#e7c27a]/25 md:flex" user={user} settingsPressed={panel === "settings"} onSettings={() => setPanel((current) => current === "settings" ? null : "settings")} onFocus={enterFocus} onHide={() => setMenu(false)} />
-              </div>
+              <nav className="plaque flex max-w-full items-center gap-0.5 overflow-x-auto rounded-[1.7rem] p-1" aria-label="Study controls">
+                <DockButton label="Study timer" short="Timer" pressed={panel === "timer"} onClick={() => setPanel((current) => current === "timer" ? null : "timer")}><Timer className="size-4" /></DockButton>
+                <DockButton label="Music" short="Music" pressed={panel === "music"} onClick={() => setPanel((current) => current === "music" ? null : "music")}><Music2 className="size-4" /></DockButton>
+                <DockButton label="Weather and ambience" short="Weather" pressed={panel === "sounds"} onClick={() => setPanel((current) => current === "sounds" ? null : "sounds")}><CloudRain className="size-4" /></DockButton>
+                <DockButton label="Tasks" short="Tasks" pressed={panel === "tasks"} onClick={() => setPanel((current) => current === "tasks" ? null : "tasks")}><ListTodo className="size-4" /></DockButton>
+                <DockButton label="Study rooms" short="Rooms" pressed={panel === "rooms"} onClick={() => setPanel((current) => current === "rooms" ? null : "rooms")}><LayoutGrid className="size-4" /></DockButton>
+                <DockButton label="Study statistics" short="Stats" pressed={false} href="/dashboard"><BarChart3 className="size-4" /></DockButton>
+                <button type="button" className="grid h-12 w-8 shrink-0 place-items-center rounded-xl text-[#e7c27a] hover:bg-white/10" onClick={() => setMenu(false)} aria-label="Hide menu">
+                  <ChevronDown className="size-4" />
+                </button>
+              </nav>
             </div>
           ) : (
             <button type="button" className="plaque flex shrink-0 items-center gap-2 rounded-full px-4 py-2 text-sm" onClick={() => setMenu(true)} aria-expanded={false} aria-label="Show menu">
@@ -850,43 +846,27 @@ function withResolvedRooms(preferences: Preferences) {
   };
 }
 
-function ToolbarExtras({
-  className,
-  user,
-  settingsPressed,
-  onSettings,
-  onFocus,
-  onHide,
-}: {
-  className?: string;
-  user: Viewer | null;
-  settingsPressed: boolean;
-  onSettings: () => void;
-  onFocus: () => void;
-  onHide: () => void;
-}) {
+function HeaderControl({ label, pressed, onClick, href, children }: { label: string; pressed?: boolean; onClick?: () => void; href?: string; children: ReactNode }) {
+  const className = `grid size-9 shrink-0 place-items-center rounded-full text-[#e7c27a] transition-colors hover:bg-white/10 [&_svg]:size-4 ${pressed ? "bg-[#e7c27a]/18 shadow-[inset_0_0_0_1px_rgb(231_194_122/0.6)]" : ""}`;
+  const control = href ? (
+    <Link href={href} className={className} aria-label={label}>{children}</Link>
+  ) : (
+    <button type="button" className={className} aria-label={label} aria-pressed={pressed} onClick={onClick}>{children}</button>
+  );
   return (
-    <div className={`flex shrink-0 items-center ${className ?? ""}`}>
-      <div className="flex items-center gap-0.5 px-1" aria-label="Desk options">
-        <DockButton quiet label="Settings" short="Settings" pressed={settingsPressed} onClick={onSettings}><Settings className="size-4" /></DockButton>
-        <DockButton quiet label="Focus mode" short="Focus" pressed={false} onClick={onFocus}><Focus className="size-4" /></DockButton>
-        <DockButton quiet label={user ? "Account" : "Login"} short={user ? "Account" : "Login"} pressed={false} href={user ? "/account" : "/login"}><UserRound className="size-4" /></DockButton>
-      </div>
-      <button type="button" className="grid min-h-12 w-8 shrink-0 place-items-center self-stretch text-[#e7c27a] hover:bg-white/10" onClick={onHide} aria-label="Hide menu">
-        <ChevronDown className="size-4" />
-      </button>
-    </div>
+    <Tooltip>
+      <TooltipTrigger asChild>{control}</TooltipTrigger>
+      <TooltipContent side="bottom">{label}</TooltipContent>
+    </Tooltip>
   );
 }
 
-function DockButton({ label, short, pressed, onClick, href, children, quiet = false }: { label: string; short: string; pressed: boolean; onClick?: () => void; href?: string; children: ReactNode; quiet?: boolean }) {
-  const className = quiet
-    ? `grid size-10 shrink-0 place-items-center rounded-xl transition-colors [&_svg]:size-4 ${pressed ? "bg-[#e7c27a]/18 text-[#f6e2b0] shadow-[inset_0_0_0_1px_rgb(231_194_122/0.6)]" : "text-[#e7c27a] hover:bg-white/10"}`
-    : `flex h-12 min-w-11 shrink-0 flex-col items-center justify-center gap-0.5 rounded-2xl px-1.5 text-[10px] leading-none transition-colors [&_svg]:size-4 ${pressed ? "bg-[#e7c27a]/18 text-[#e7c27a] shadow-[inset_0_0_0_1px_rgb(231_194_122/0.6)] [&_svg]:text-[#f6e2b0]" : "text-[#f6efe4]/80 hover:bg-white/10 [&_svg]:text-[#e7c27a]"}`;
+function DockButton({ label, short, pressed, onClick, href, children }: { label: string; short: string; pressed: boolean; onClick?: () => void; href?: string; children: ReactNode }) {
+  const className = `flex h-12 min-w-11 shrink-0 flex-col items-center justify-center gap-0.5 rounded-2xl px-1.5 text-[10px] leading-none transition-colors [&_svg]:size-4 ${pressed ? "bg-[#e7c27a]/18 text-[#e7c27a] shadow-[inset_0_0_0_1px_rgb(231_194_122/0.6)] [&_svg]:text-[#f6e2b0]" : "text-[#f6efe4]/80 hover:bg-white/10 [&_svg]:text-[#e7c27a]"}`;
   const control = href ? (
-    <Link href={href} className={className} aria-label={label}>{children}{!quiet && <span>{short}</span>}</Link>
+    <Link href={href} className={className} aria-label={label}>{children}<span>{short}</span></Link>
   ) : (
-    <button type="button" className={className} aria-label={label} aria-pressed={pressed} onClick={onClick}>{children}{!quiet && <span>{short}</span>}</button>
+    <button type="button" className={className} aria-label={label} aria-pressed={pressed} onClick={onClick}>{children}<span>{short}</span></button>
   );
   return (
     <Tooltip>
@@ -1081,11 +1061,11 @@ function NumberField({ label, value, onChange }: { label: string; value: number;
 
 function ThemeButton() {
   const { resolvedTheme, setTheme } = useTheme();
-  const dark = resolvedTheme === "dark";
+  const dark = resolvedTheme !== "light";
   return (
-    <button className="desk-chip px-2" aria-label="Toggle colour theme" onClick={() => setTheme(dark ? "light" : "dark")}>
+    <HeaderControl label="Dark mode" pressed={dark} onClick={() => setTheme(dark ? "light" : "dark")}>
       {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
-    </button>
+    </HeaderControl>
   );
 }
 
