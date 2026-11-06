@@ -7,19 +7,19 @@ export type LifeMotion = "on" | "off" | "reduced";
 const IMAGE_W = 1280;
 const IMAGE_H = 720;
 
-/** Candle flames measured on public/rooms/midnight-library.jpg. Size is relative to a ~16px flame. */
+/** One flame per candle. y is the wick, on public/rooms/midnight-library.jpg. */
 const FLAMES: { x: number; y: number; scale: number; seed: number }[] = [
-  { x: 310, y: 248, scale: 0.85, seed: 1.2 },
-  { x: 330, y: 252, scale: 0.8, seed: 2.4 },
-  { x: 566, y: 266, scale: 0.8, seed: 3.1 },
-  { x: 584, y: 274, scale: 0.78, seed: 4.6 },
-  { x: 760, y: 304, scale: 0.72, seed: 5.2 },
-  { x: 1072, y: 208, scale: 0.42, seed: 6.4 },
-  { x: 580, y: 404, scale: 0.62, seed: 7.1 },
-  { x: 1000, y: 378, scale: 0.5, seed: 8.3 },
-  { x: 1016, y: 378, scale: 0.5, seed: 9.5 },
-  { x: 679, y: 392, scale: 0.38, seed: 10.2 },
-  { x: 702, y: 382, scale: 0.4, seed: 11.4 },
+  { x: 312, y: 262, scale: 0.62, seed: 1.2 },
+  { x: 329, y: 264, scale: 0.5, seed: 2.4 },
+  { x: 567, y: 284, scale: 0.52, seed: 3.1 },
+  { x: 583, y: 285, scale: 0.48, seed: 4.6 },
+  { x: 763, y: 316, scale: 0.42, seed: 5.2 },
+  { x: 1072, y: 222, scale: 0.32, seed: 6.4 },
+  { x: 579, y: 417, scale: 0.4, seed: 7.1 },
+  { x: 1000, y: 396, scale: 0.48, seed: 8.3 },
+  { x: 1014, y: 396, scale: 0.48, seed: 9.5 },
+  { x: 679, y: 404, scale: 0.3, seed: 10.2 },
+  { x: 702, y: 400, scale: 0.32, seed: 11.4 },
 ];
 
 export function MidnightLibraryLife({ motion }: { motion: LifeMotion }) {
@@ -103,43 +103,33 @@ function stepFlames(pen: CanvasRenderingContext2D, time: number, reduced: boolea
   for (const flame of FLAMES) {
     const seed = flame.seed;
     const flutter = Math.sin(time * 8.4 + seed) * 0.55 + Math.sin(time * 15.7 + seed * 1.8) * 0.3 + Math.sin(time * 2.6 + seed * 0.45) * 0.15;
-    const lean = (Math.sin(time * 2.2 + seed) * 1.7 + Math.sin(time * 5.1 + seed * 2.2) * 0.65) * flame.scale * wobble;
-    const rise = 15.5 * flame.scale * (1 + flutter * 0.14 * wobble);
-    const breath = 0.86 + 0.14 * (0.5 + 0.5 * Math.sin(time * 6.4 + seed));
-    const glow = (reduced ? 0.1 : 0.15) * breath;
-    const radius = 20 * flame.scale * (0.94 + 0.06 * breath);
-    const light = pen.createRadialGradient(flame.x, flame.y + 3, 0, flame.x, flame.y + 5, radius);
-    light.addColorStop(0, `rgba(255, 204, 130, ${glow})`);
-    light.addColorStop(0.4, `rgba(255, 150, 48, ${glow * 0.32})`);
-    light.addColorStop(1, "rgba(255, 90, 20, 0)");
+    const lean = (Math.sin(time * 2.2 + seed) * 1.15 + Math.sin(time * 5.1 + seed * 2.2) * 0.4) * flame.scale * wobble;
+    const rise = 14 * flame.scale * (1 + flutter * 0.1 * wobble);
+    const breath = 0.9 + 0.1 * (0.5 + 0.5 * Math.sin(time * 6.4 + seed));
+    const glow = (reduced ? 0.08 : 0.12) * breath;
+    const radius = 14 * flame.scale;
+    const light = pen.createRadialGradient(flame.x, flame.y - rise * 0.35, 0, flame.x, flame.y - rise * 0.2, radius);
+    light.addColorStop(0, `rgba(255, 196, 110, ${glow})`);
+    light.addColorStop(1, "rgba(255, 120, 30, 0)");
     pen.fillStyle = light;
     pen.beginPath();
-    pen.arc(flame.x, flame.y + 4, radius, 0, Math.PI * 2);
+    pen.arc(flame.x, flame.y - rise * 0.3, radius, 0, Math.PI * 2);
     pen.fill();
 
     pen.save();
     pen.translate(flame.x, flame.y);
-    // The wick stays put. Only the tongue bends.
-    fillTongue(pen, rise * 1.04, lean, 4.6 * flame.scale, breath, [
-      [0, "rgba(80, 150, 255, 0.22)"],
-      [0.16, "rgba(255, 132, 36, 0.5)"],
-      [0.55, "rgba(255, 176, 64, 0.42)"],
-      [1, "rgba(255, 120, 40, 0.02)"],
+    // One silhouette. Inner layers share the outer tip instead of growing a second tongue.
+    fillTongue(pen, rise, lean, 3.4 * flame.scale, breath, [
+      [0, "rgba(170, 205, 255, 0.28)"],
+      [0.14, "rgba(255, 128, 32, 0.55)"],
+      [0.62, "rgba(255, 186, 70, 0.4)"],
+      [1, "rgba(255, 150, 40, 0)"],
     ]);
-    fillTongue(pen, rise * 0.72, lean * 0.45, 2.15 * flame.scale, breath, [
-      [0, "rgba(255, 214, 140, 0.2)"],
-      [0.4, "rgba(255, 236, 186, 0.9)"],
-      [1, "rgba(255, 248, 230, 0.08)"],
+    fillTongue(pen, rise * 0.68, lean * 0.68, 1.45 * flame.scale, breath, [
+      [0, "rgba(255, 220, 150, 0.15)"],
+      [0.45, "rgba(255, 244, 210, 0.92)"],
+      [1, "rgba(255, 250, 236, 0)"],
     ]);
-    fillTongue(pen, rise * 0.38, lean * 0.18, 1.05 * flame.scale, breath, [
-      [0, "rgba(255, 250, 236, 0.35)"],
-      [0.55, `rgba(255, 253, 246, ${0.82 * breath})`],
-      [1, "rgba(255, 244, 220, 0)"],
-    ]);
-    pen.beginPath();
-    pen.ellipse(lean * 0.04, 0.6, 1.35 * flame.scale, 1.7 * flame.scale, lean * 0.04, 0, Math.PI * 2);
-    pen.fillStyle = `rgba(186, 214, 255, ${0.34 * breath})`;
-    pen.fill();
     pen.restore();
   }
 }
