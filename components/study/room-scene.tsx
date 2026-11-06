@@ -1,5 +1,6 @@
 import Image from "next/image";
 import { BedroomRain, type RainIntensity } from "@/components/study/bedroom-rain";
+import { BedroomSteam } from "@/components/study/bedroom-steam";
 import { MidnightLibraryLife, type LifeMotion } from "@/components/study/midnight-life";
 import { getRoom, type WeatherKind } from "@/lib/rooms";
 
@@ -59,7 +60,7 @@ export function RoomScene({
         ))}
       </div>
       )}
-      {room.steam && (
+      {room.steam && !rainyBedroom && (
         <div className="pointer-events-none absolute" style={{ left: room.steam.left, top: room.steam.top }}>
           <span className="steam" />
           <span className="steam steam-late" />
@@ -77,6 +78,7 @@ export function RoomScene({
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/55 to-transparent" />
       {livingLibrary && <MidnightLibraryLife motion={motion} />}
       {rainyBedroom && <BedroomRain motion={motion} intensity={rain} storm={storm} />}
+      {rainyBedroom && <BedroomSteam motion={motion} />}
     </div>
   );
 }
