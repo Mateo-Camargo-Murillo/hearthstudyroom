@@ -12,9 +12,9 @@ const GLASS_RIGHT = 1276;
 const GLASS_BOTTOM = 408;
 
 const LEVELS: Record<Exclude<RainIntensity, "off">, { streaks: number; beads: number; pace: number; wind: number }> = {
-  steady: { streaks: 96, beads: 36, pace: 1, wind: 0.05 },
-  heavy: { streaks: 180, beads: 58, pace: 1.32, wind: 0.08 },
-  hurricane: { streaks: 320, beads: 90, pace: 1.85, wind: 0.24 },
+  steady: { streaks: 54, beads: 42, pace: 0.82, wind: 0.03 },
+  heavy: { streaks: 120, beads: 64, pace: 1.05, wind: 0.06 },
+  hurricane: { streaks: 220, beads: 84, pace: 1.45, wind: 0.16 },
 };
 
 type Drop = {
@@ -25,6 +25,8 @@ type Drop = {
   width: number;
   impact: number;
   clinging: boolean;
+  stick: boolean;
+  alpha: number;
 };
 
 export function BedroomRain({
@@ -192,53 +194,58 @@ function makeDrop(clinging: boolean): Drop {
   return {
     x,
     y: Math.random() * GLASS_BOTTOM,
-    speed: clinging ? 70 + Math.random() * 80 : 560 + Math.random() * 620,
-    length: clinging ? 8 + Math.random() * 10 : 12 + Math.random() * 22,
-    width: clinging ? 1.7 : Math.random() > 0.8 ? 1.35 : 0.75,
-    impact: 40 + Math.random() * (GLASS_BOTTOM - 70),
+    speed: clinging ? 10 + Math.random() * 22 : 90 + Math.random() * 110,
+    length: clinging ? 18 + Math.random() * 28 : 5 + Math.random() * 8,
+    width: clinging ? 0.35 + Math.random() * 0.4 : Math.random() > 0.88 ? 0.7 : 0.35,
+    impact: 50 + Math.random() * (GLASS_BOTTOM - 90),
     clinging,
+    stick: Math.random() < 0.38,
+    alpha: clinging ? 0.1 + Math.random() * 0.1 : 0.07 + Math.random() * 0.08,
   };
 }
 
 function stepDrops(pen: CanvasRenderingContext2D, drops: Drop[], dt: number, pace: number, wind: number) {
+  pen.lineCap = "round";
   for (const drop of drops) {
+    const drift = drop.clinging ? Math.sin(drop.y * 0.08 + drop.impact) * 6 : drop.length * wind;
     drop.y += drop.speed * dt * pace;
-    drop.x += drop.speed * dt * pace * (drop.clinging ? wind * 0.25 : wind);
-    if (!drop.clinging && drop.y > drop.impact && drop.impact < GLASS_BOTTOM - 8) {
+    drop.x += drop.speed * dt * pace * (drop.clinging ? wind * 0.15 : wind) + (drop.clinging ? drift * dt * 0.15 : 0);
+    if (!drop.clinging && drop.stick && drop.y > drop.impact && drop.impact < GLASS_BOTTOM - 12) {
       drop.clinging = true;
-      drop.speed = 70 + Math.random() * 90;
-      drop.length = 8 + Math.random() * 8;
-      drop.width = 1.8;
+      drop.speed = 8 + Math.random() * 18;
+      drop.length = 18 + Math.random() * 30;
+      drop.width = 0.35 + Math.random() * 0.35;
+      drop.alpha = 0.09 + Math.random() * 0.08;
     }
-    if (drop.y - drop.length > GLASS_BOTTOM || drop.x > GLASS_RIGHT) {
+    if (drop.y - drop.length > GLASS_BOTTOM || drop.x > GLASS_RIGHT || drop.x < GLASS_LEFT - 8) {
       const next = makeDrop(false);
       drop.x = next.x;
-      drop.y = -Math.random() * 30;
+      drop.y = -Math.random() * 40;
       drop.speed = next.speed;
       drop.length = next.length;
       drop.width = next.width;
       drop.impact = next.impact;
       drop.clinging = false;
+      drop.stick = next.stick;
+      drop.alpha = next.alpha;
     }
-    if (drop.clinging) {
-      pen.strokeStyle = "rgba(214, 228, 242, 0.62)";
-      pen.lineWidth = drop.width;
-      pen.beginPath();
-      pen.moveTo(drop.x, drop.y - drop.length);
-      pen.lineTo(drop.x + 1.4, drop.y);
-      pen.stroke();
-      pen.fillStyle = "rgba(240, 246, 252, 0.95)";
-      pen.beginPath();
-      pen.ellipse(drop.x + 1.4, drop.y, 2.2, 3.3, 0.25, 0, Math.PI * 2);
-      pen.fill();
-    } else {
-      pen.strokeStyle = "rgba(226, 236, 248, 0.78)";
-      pen.lineWidth = drop.width;
-      pen.beginPath();
-      pen.moveTo(drop.x, drop.y - drop.length);
-      pen.lineTo(drop.x + drop.length * wind, drop.y);
-      pen.stroke();
-    }
+    const x2 = drop.x + (drop.clinging ? drift * 0.08 : drop.length * wind);
+    const y1 = drop.y - drop.length;
+    const shade = pen.createLinearGradient(drop.x, y1, x2, drop.y);
+    shade.addColorStop(0, "rgba(210, 220, 230, 0)");
+    shade.addColorStop(0.55, `rgba(206, 218, 228, ${drop.alpha * 0.45})`);
+    shade.addColorStop(1, `rgba(220, 230, 238, ${drop.alpha})`);
+    pen.strokeStyle = shade;
+    pen.lineWidth = drop.width + (drop.clinging ? 1.1 : 0.8);
+    pen.beginPath();
+    pen.moveTo(drop.x, y1);
+    pen.lineTo(x2, drop.y);
+    pen.stroke();
+    pen.lineWidth = drop.width;
+    pen.beginPath();
+    pen.moveTo(drop.x, y1);
+    pen.lineTo(x2, drop.y);
+    pen.stroke();
   }
 }
 
