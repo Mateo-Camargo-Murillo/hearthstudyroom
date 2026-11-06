@@ -235,7 +235,7 @@ function makeDrop(clinging: boolean): Drop {
     impact: 50 + Math.random() * (GLASS_BOTTOM - 90),
     clinging,
     stick: Math.random() < 0.38,
-    alpha: clinging ? 0.55 + Math.random() * 0.3 : 0.22 + Math.random() * 0.16,
+    alpha: clinging ? 0.38 + Math.random() * 0.22 : 0.22 + Math.random() * 0.16,
   };
 }
 
@@ -253,7 +253,7 @@ function stepDrops(pen: CanvasRenderingContext2D, drops: Drop[], dt: number, pac
       drop.speed = 26 + Math.random() * 32;
       drop.length = 7 + Math.random() * 9;
       drop.width = 2.4 + Math.random() * 2.1;
-      drop.alpha = 0.55 + Math.random() * 0.3;
+      drop.alpha = 0.38 + Math.random() * 0.22;
     }
     if (drop.clinging && drop.y > GLASS_BOTTOM) {
       drop.x = GLASS_LEFT + Math.random() * (GLASS_RIGHT - GLASS_LEFT);
@@ -272,7 +272,7 @@ function stepDrops(pen: CanvasRenderingContext2D, drops: Drop[], dt: number, pac
       drop.alpha = next.alpha;
     }
     if (drop.clinging) {
-      drawGlassDrop(pen, drop.x, drop.y, drop.width * 0.85, Math.max(10, length * 1.7), drop.alpha, drift * 0.12);
+      drawGlassDrop(pen, drop.x, drop.y, drop.width * 0.62, length * 0.85, drop.alpha, drift * 0.08);
       continue;
     }
     const x2 = drop.x + length * wind;

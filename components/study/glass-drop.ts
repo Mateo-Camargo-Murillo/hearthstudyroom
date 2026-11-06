@@ -1,4 +1,4 @@
-/** A bead of water running down glass: a fading tail, a rounded head, and a catchlight. */
+/** Clear water on glass: a thin wet trail, a bright rim, and an empty centre. */
 export function drawGlassDrop(
   pen: CanvasRenderingContext2D,
   x: number,
@@ -8,28 +8,35 @@ export function drawGlassDrop(
   alpha: number,
   lean = 0,
 ) {
-  const head = Math.max(0.9, radius);
-  const trail = Math.max(head * 1.8, tail);
-  const tipX = x + lean;
-  const neck = y - head * 0.9;
+  const head = Math.max(0.85, radius);
+  const trail = Math.min(Math.max(head * 1.15, tail), head * 2.4);
+  const tipX = x + lean * 0.35;
 
+  const streak = pen.createLinearGradient(tipX, y - trail, x, y - head * 0.15);
+  streak.addColorStop(0, "rgba(220, 230, 238, 0)");
+  streak.addColorStop(1, `rgba(232, 240, 246, ${alpha * 0.28})`);
+  pen.strokeStyle = streak;
+  pen.lineWidth = Math.max(0.35, head * 0.18);
+  pen.lineCap = "round";
   pen.beginPath();
   pen.moveTo(tipX, y - trail);
-  pen.bezierCurveTo(x + lean * 0.25 - head * 0.08, y - trail * 0.45, x - head * 0.35, neck, x - head, y);
-  pen.bezierCurveTo(x - head * 1.05, y + head * 0.95, x + head * 1.05, y + head * 0.95, x + head, y);
-  pen.bezierCurveTo(x + head * 0.35, neck, x + lean * 0.25 + head * 0.08, y - trail * 0.45, tipX, y - trail);
-  pen.closePath();
+  pen.quadraticCurveTo(x + lean * 0.15, y - trail * 0.45, x, y - head * 0.2);
+  pen.stroke();
 
-  const body = pen.createLinearGradient(x, y - trail, x, y + head);
-  body.addColorStop(0, "rgba(210, 224, 236, 0)");
-  body.addColorStop(0.38, `rgba(196, 214, 228, ${alpha * 0.22})`);
-  body.addColorStop(0.72, `rgba(220, 232, 242, ${alpha * 0.62})`);
-  body.addColorStop(1, `rgba(176, 198, 214, ${alpha * 0.48})`);
-  pen.fillStyle = body;
+  // The middle stays clear so the room shows through. Only the edge catches light.
+  const rim = pen.createRadialGradient(x, y + head * 0.08, head * 0.42, x, y, head);
+  rim.addColorStop(0, "rgba(255, 255, 255, 0)");
+  rim.addColorStop(0.58, "rgba(255, 255, 255, 0)");
+  rim.addColorStop(0.8, `rgba(236, 244, 250, ${alpha * 0.42})`);
+  rim.addColorStop(0.92, `rgba(255, 252, 246, ${alpha * 0.72})`);
+  rim.addColorStop(1, "rgba(255, 255, 255, 0)");
+  pen.fillStyle = rim;
+  pen.beginPath();
+  pen.arc(x, y, head, 0, Math.PI * 2);
   pen.fill();
 
-  pen.fillStyle = `rgba(255, 253, 248, ${Math.min(0.9, alpha * 0.85)})`;
+  pen.fillStyle = `rgba(255, 255, 252, ${Math.min(0.75, alpha * 0.8)})`;
   pen.beginPath();
-  pen.ellipse(x - head * 0.28, y - head * 0.22, head * 0.28, head * 0.18, -0.5, 0, Math.PI * 2);
+  pen.arc(x - head * 0.28, y - head * 0.3, Math.max(0.3, head * 0.14), 0, Math.PI * 2);
   pen.fill();
 }

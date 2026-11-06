@@ -371,7 +371,7 @@ function seedBeads(openings: Opening[]): GlassBead[] {
         x: box.x0 + Math.random() * (box.x1 - box.x0),
         y: box.y0 + Math.random() * (box.y1 - box.y0),
         speed: 18 + Math.random() * 26,
-        size: 1.8 + Math.random() * 2.2,
+        size: 1.35 + Math.random() * 1.7,
         home: opening,
       });
     }
@@ -391,8 +391,8 @@ function drawBeads(pen: CanvasRenderingContext2D, beads: GlassBead[], dt: number
       bead.x = box.x0 + Math.random() * (box.x1 - box.x0);
     }
     const sway = Math.sin(bead.y * 0.045 + bead.size * 4);
-    const tail = bead.size * (heavy ? 7.5 : 5.5);
-    drawGlassDrop(pen, bead.x, bead.y, bead.size * 0.85, tail, heavy ? 0.8 : 0.62, -sway * bead.size * 0.7);
+    const tail = bead.size * (heavy ? 3.2 : 2.4);
+    drawGlassDrop(pen, bead.x, bead.y, bead.size * 0.7, tail, heavy ? 0.55 : 0.4, -sway * bead.size * 0.25);
   }
 }
 
