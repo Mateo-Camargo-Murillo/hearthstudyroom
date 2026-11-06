@@ -32,6 +32,7 @@ export function RoomScene({
         alt=""
         fill
         priority={priority}
+        quality={80}
         sizes="100vw"
         className="object-cover object-[center_60%]"
       />

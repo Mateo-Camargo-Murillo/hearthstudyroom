@@ -103,7 +103,7 @@ function stepFlames(pen: CanvasRenderingContext2D, time: number, reduced: boolea
     const wobble = reduced ? 0.22 : 1;
     const sway = Math.sin(time * 6.5 + flame.seed) * 2.2 * wobble + Math.sin(time * 14 + flame.seed * 2) * 1.1 * wobble;
     const rise = 16 * flame.scale * (1 + Math.sin(time * 11 + flame.seed) * 0.22 * wobble + Math.sin(time * 23 + flame.seed) * 0.1 * wobble);
-    const glow = 0.2 + (reduced ? 0.03 : 0.12) * (0.5 + 0.5 * Math.sin(time * 8 + flame.seed));
+    const glow = 0.12 + (reduced ? 0.02 : 0.08) * (0.5 + 0.5 * Math.sin(time * 8 + flame.seed));
     const radius = 26 * flame.scale;
     const light = pen.createRadialGradient(flame.x, flame.y + 6, 0, flame.x, flame.y + 8, radius);
     light.addColorStop(0, `rgba(255, 186, 90, ${glow})`);
@@ -121,9 +121,9 @@ function stepFlames(pen: CanvasRenderingContext2D, time: number, reduced: boolea
     pen.bezierCurveTo(-6 * flame.scale, -2, -3 * flame.scale + sway * 0.2, -rise * 0.55, sway * 0.35, -rise);
     pen.bezierCurveTo(4 * flame.scale, -rise * 0.62, 5 * flame.scale, -1, 0, 4);
     const body = pen.createLinearGradient(0, 4, 0, -rise);
-    body.addColorStop(0, "rgba(255, 92, 18, 0.2)");
-    body.addColorStop(0.35, "rgba(255, 168, 48, 0.95)");
-    body.addColorStop(1, "rgba(255, 244, 210, 0.95)");
+    body.addColorStop(0, "rgba(255, 96, 24, 0.18)");
+    body.addColorStop(0.4, "rgba(255, 154, 42, 0.62)");
+    body.addColorStop(1, "rgba(255, 228, 186, 0.48)");
     pen.fillStyle = body;
     pen.fill();
     pen.restore();

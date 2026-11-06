@@ -7,7 +7,7 @@ The free rooms work without an account. An account keeps that desk across device
 ## How it is built
 
 - Next.js, TypeScript, Tailwind, and shadcn/ui
-- Rooms are painted interiors. Sounds are synthesized in the browser with the Web Audio API. Nothing is copied from another product, and nothing plays until you press play.
+- Rooms are the same painted interiors, delivered as 3840×2160 plates so a large monitor is not stretching the original 1280×720 files. There is no separate native 4K master; fine detail is recovered from those paintings. Sounds are synthesized in the browser with the Web Audio API. Nothing is copied from another product, and nothing plays until you press play.
 - The timer stores an end timestamp. Hiding the tab does not stretch or shrink the minute.
 - Accounts and study data use Supabase when `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and, for billing and contact, `SUPABASE_SERVICE_ROLE_KEY` are set.
 - Until those are set, Hearth uses its own tables: PGlite in local development, and the hosted Postgres database when this app is published. Passwords are hashed. Sessions live in an httpOnly cookie.

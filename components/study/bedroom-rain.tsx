@@ -270,7 +270,7 @@ function stepDrops(pen: CanvasRenderingContext2D, drops: Drop[], dt: number, pac
     shade.addColorStop(0.55, `rgba(206, 218, 228, ${drop.alpha * 0.45})`);
     shade.addColorStop(1, `rgba(220, 230, 238, ${drop.alpha})`);
     pen.strokeStyle = shade;
-    pen.lineWidth = drop.width + (drop.clinging ? 1.1 : 0.8);
+    pen.lineWidth = drop.width + (drop.clinging ? 0.55 : 0.28);
     pen.beginPath();
     pen.moveTo(drop.x, y1);
     pen.lineTo(x2, drop.y);

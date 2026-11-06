@@ -364,13 +364,13 @@ function drawRain(pen: CanvasRenderingContext2D, drops: RainDrop[], dt: number, 
       drop.y = box.y0 - Math.random() * 30;
       drop.x = box.x0 + Math.random() * (box.x1 - box.x0);
     }
-    const alpha = (0.24 + amount * 0.28) * (drop.speed > 200 ? 1 : 0.85);
+    const alpha = (0.18 + amount * 0.22) * (drop.speed > 200 ? 1 : 0.82);
     const y1 = drop.y - drop.length;
     const shade = pen.createLinearGradient(drop.x, y1, drop.x, drop.y);
-    shade.addColorStop(0, "rgba(210, 220, 230, 0)");
-    shade.addColorStop(1, `rgba(220, 230, 238, ${alpha})`);
+    shade.addColorStop(0, "rgba(170, 186, 204, 0)");
+    shade.addColorStop(1, `rgba(186, 200, 214, ${alpha})`);
     pen.strokeStyle = shade;
-    pen.lineWidth = amount > 0.7 ? 1.15 : 0.7;
+    pen.lineWidth = amount > 0.7 ? 0.85 : 0.5;
     pen.beginPath();
     pen.moveTo(drop.x, y1);
     pen.lineTo(drop.x + drop.length * 0.08, drop.y);
@@ -406,7 +406,7 @@ function drawSnow(pen: CanvasRenderingContext2D, flakes: Flake[], dt: number, am
       flake.y = box.y0 - 4;
       flake.x = box.x0 + Math.random() * (box.x1 - box.x0);
     }
-    pen.fillStyle = `rgba(236, 242, 248, ${0.35 + amount * 0.35})`;
+    pen.fillStyle = `rgba(226, 234, 242, ${0.28 + amount * 0.28})`;
     pen.beginPath();
     pen.arc(flake.x, flake.y, flake.size, 0, Math.PI * 2);
     pen.fill();
