@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { drawGlassDrop } from "@/components/study/glass-drop";
 import type { LifeMotion } from "@/components/study/midnight-life";
 
 export type RainIntensity = "off" | "light" | "heavy";
@@ -230,7 +231,7 @@ function makeDrop(clinging: boolean): Drop {
     y: Math.random() * GLASS_BOTTOM,
     speed: clinging ? 26 + Math.random() * 32 : 140 + Math.random() * 150,
     length: clinging ? 7 + Math.random() * 9 : 8 + Math.random() * 12,
-    width: clinging ? 1.15 + Math.random() * 0.85 : Math.random() > 0.85 ? 0.95 : 0.5,
+    width: clinging ? 2.4 + Math.random() * 2.1 : Math.random() > 0.85 ? 0.95 : 0.5,
     impact: 50 + Math.random() * (GLASS_BOTTOM - 90),
     clinging,
     stick: Math.random() < 0.38,
@@ -251,7 +252,7 @@ function stepDrops(pen: CanvasRenderingContext2D, drops: Drop[], dt: number, pac
       drop.clinging = true;
       drop.speed = 26 + Math.random() * 32;
       drop.length = 7 + Math.random() * 9;
-      drop.width = 1.15 + Math.random() * 0.85;
+      drop.width = 2.4 + Math.random() * 2.1;
       drop.alpha = 0.55 + Math.random() * 0.3;
     }
     if (drop.clinging && drop.y > GLASS_BOTTOM) {
@@ -271,18 +272,7 @@ function stepDrops(pen: CanvasRenderingContext2D, drops: Drop[], dt: number, pac
       drop.alpha = next.alpha;
     }
     if (drop.clinging) {
-      const tail = Math.max(6, length);
-      const x2 = drop.x + drift * 0.04;
-      pen.strokeStyle = `rgba(214, 226, 236, ${drop.alpha * 0.55})`;
-      pen.lineWidth = drop.width * 0.45;
-      pen.beginPath();
-      pen.moveTo(drop.x, drop.y - tail);
-      pen.lineTo(x2, drop.y);
-      pen.stroke();
-      pen.fillStyle = `rgba(232, 240, 246, ${Math.min(0.95, drop.alpha + 0.2)})`;
-      pen.beginPath();
-      pen.ellipse(x2, drop.y, drop.width * 0.7, drop.width * 1.05, 0, 0, Math.PI * 2);
-      pen.fill();
+      drawGlassDrop(pen, drop.x, drop.y, drop.width * 0.85, Math.max(10, length * 1.7), drop.alpha, drift * 0.12);
       continue;
     }
     const x2 = drop.x + length * wind;

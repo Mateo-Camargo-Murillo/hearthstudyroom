@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type MutableRefObject, type RefObject } from "react";
+import { drawGlassDrop } from "@/components/study/glass-drop";
 import { atmosphereFor, lightFor, type Opening, type SkyWeather, type TimeOfDay } from "@/lib/atmosphere";
 import type { LifeMotion } from "@/components/study/midnight-life";
 
@@ -369,8 +370,8 @@ function seedBeads(openings: Opening[]): GlassBead[] {
       beads.push({
         x: box.x0 + Math.random() * (box.x1 - box.x0),
         y: box.y0 + Math.random() * (box.y1 - box.y0),
-        speed: 22 + Math.random() * 30,
-        size: 1.05 + Math.random() * 1.25,
+        speed: 18 + Math.random() * 26,
+        size: 1.8 + Math.random() * 2.2,
         home: opening,
       });
     }
@@ -389,17 +390,9 @@ function drawBeads(pen: CanvasRenderingContext2D, beads: GlassBead[], dt: number
       bead.y = box.y0 - Math.random() * 16;
       bead.x = box.x0 + Math.random() * (box.x1 - box.x0);
     }
-    const tail = 6 + bead.size * 4;
-    pen.strokeStyle = `rgba(214, 226, 236, ${heavy ? 0.45 : 0.32})`;
-    pen.lineWidth = bead.size * 0.55;
-    pen.beginPath();
-    pen.moveTo(bead.x, bead.y - tail);
-    pen.lineTo(bead.x, bead.y);
-    pen.stroke();
-    pen.fillStyle = `rgba(232, 240, 246, ${heavy ? 0.85 : 0.62})`;
-    pen.beginPath();
-    pen.ellipse(bead.x, bead.y, bead.size * 0.7, bead.size * 1.05, 0, 0, Math.PI * 2);
-    pen.fill();
+    const sway = Math.sin(bead.y * 0.045 + bead.size * 4);
+    const tail = bead.size * (heavy ? 7.5 : 5.5);
+    drawGlassDrop(pen, bead.x, bead.y, bead.size * 0.85, tail, heavy ? 0.8 : 0.62, -sway * bead.size * 0.7);
   }
 }
 
