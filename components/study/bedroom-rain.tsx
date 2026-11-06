@@ -14,7 +14,8 @@ const GLASS_BOTTOM = 392;
 
 const LEVELS: Record<Exclude<RainIntensity, "off">, { streaks: number; beads: number; pace: number; wind: number }> = {
   light: { streaks: 26, beads: 14, pace: 0.62, wind: 0.02 },
-  heavy: { streaks: 420, beads: 180, pace: 2.05, wind: 0.2 },
+  // Dense, but each streak stays thin. A few beads cling to the outside of the glass.
+  heavy: { streaks: 300, beads: 14, pace: 1.42, wind: 0.07 },
 };
 
 type Drop = {
@@ -125,13 +126,14 @@ export function BedroomRain({
         canvas.dataset.lifeFrames = String(frames);
         const level = LEVELS[mode === "off" ? "light" : mode];
         const pace = level.pace * (reduced ? 0.5 : 1);
+        const heavy = mode === "heavy";
 
         pen.setTransform(1, 0, 0, 1, 0, 0);
         pen.globalCompositeOperation = "source-over";
         pen.globalAlpha = 1;
         pen.clearRect(0, 0, IMAGE_W, IMAGE_H);
         pen.globalAlpha = presence;
-        stepDrops(pen, drops, dt, pace, level.wind);
+        stepDrops(pen, drops, dt, pace, level.wind, heavy);
 
         let pulse = 0;
         if (stormRef.current && !reduced && next !== "off" && now > nextBolt) {
@@ -206,26 +208,56 @@ export function BedroomRain({
 function seedDropsFor(intensity: Exclude<RainIntensity, "off">, reduced: boolean, fromTop: boolean) {
   const level = LEVELS[intensity];
   const scale = reduced ? 0.4 : 1;
-  return seedDrops(Math.round(level.streaks * scale), Math.round(level.beads * scale), fromTop);
+  return seedDrops(Math.round(level.streaks * scale), Math.round(level.beads * scale), fromTop, intensity === "heavy");
 }
 
-function seedDrops(streaks: number, beads: number, fromTop = false) {
+function seedDrops(streaks: number, beads: number, fromTop = false, heavy = false) {
   const drops: Drop[] = [];
   for (let i = 0; i < streaks; i += 1) {
-    const drop = makeDrop(false);
+    const drop = makeDrop(false, heavy);
     if (fromTop) drop.y = -Math.random() * GLASS_BOTTOM;
     drops.push(drop);
   }
   for (let i = 0; i < beads; i += 1) {
-    const drop = makeDrop(true);
+    const drop = makeDrop(true, heavy);
     drop.y = fromTop ? -Math.random() * GLASS_BOTTOM * 0.45 : GLASS_BOTTOM * Math.random();
     drops.push(drop);
   }
   return drops;
 }
 
-function makeDrop(clinging: boolean): Drop {
-  const x = GLASS_LEFT + Math.random() * (GLASS_RIGHT - GLASS_LEFT);
+function makeDrop(clinging: boolean, heavy = false): Drop {
+  const span = GLASS_RIGHT - GLASS_LEFT;
+  const x = heavy ? GLASS_LEFT + 10 + Math.random() * (span - 20) : GLASS_LEFT + Math.random() * span;
+  if (heavy && clinging) {
+    return {
+      x,
+      y: Math.random() * GLASS_BOTTOM,
+      speed: 18 + Math.random() * 22,
+      length: 5 + Math.random() * 6,
+      width: 1.05 + Math.random() * 0.85,
+      impact: 50 + Math.random() * (GLASS_BOTTOM - 90),
+      clinging,
+      stick: false,
+      alpha: 0.22 + Math.random() * 0.16,
+    };
+  }
+  if (heavy) {
+    const roll = Math.random();
+    const far = roll < 0.68;
+    const mid = roll < 0.92;
+    return {
+      x,
+      y: Math.random() * GLASS_BOTTOM,
+      speed: far ? 260 + Math.random() * 140 : mid ? 200 + Math.random() * 80 : 150 + Math.random() * 60,
+      length: far ? 18 + Math.random() * 10 : mid ? 30 + Math.random() * 14 : 44 + Math.random() * 18,
+      width: far ? 0.72 + Math.random() * 0.2 : mid ? 0.9 + Math.random() * 0.22 : 1.1 + Math.random() * 0.28,
+      impact: 50 + Math.random() * (GLASS_BOTTOM - 90),
+      clinging: false,
+      stick: Math.random() < 0.12,
+      alpha: far ? 0.16 + Math.random() * 0.1 : mid ? 0.28 + Math.random() * 0.1 : 0.4 + Math.random() * 0.14,
+    };
+  }
   return {
     x,
     y: Math.random() * GLASS_BOTTOM,
@@ -239,28 +271,37 @@ function makeDrop(clinging: boolean): Drop {
   };
 }
 
-function stepDrops(pen: CanvasRenderingContext2D, drops: Drop[], dt: number, pace: number, wind: number) {
-  pen.lineCap = "round";
+function stepDrops(pen: CanvasRenderingContext2D, drops: Drop[], dt: number, pace: number, wind: number, heavy: boolean) {
   for (const drop of drops) {
-    const falling = wind > 0.08 && !drop.clinging;
+    const falling = !heavy && wind > 0.08 && !drop.clinging;
     const length = drop.length * (falling ? 1.55 : 1);
-    const drift = drop.clinging ? Math.sin(drop.y * 0.06 + drop.impact) * 5 : length * wind;
-    const crawl = drop.clinging ? dt * (pace > 1.2 ? 1.2 : 0.95) : dt * pace;
+    const drift = drop.clinging ? Math.sin(drop.y * 0.06 + drop.impact) * (heavy ? 2.2 : 5) : length * wind;
+    const crawl = drop.clinging ? dt * (heavy ? 0.85 : pace > 1.2 ? 1.2 : 0.95) : dt * pace;
     drop.y += drop.speed * crawl;
-    drop.x += (drop.clinging ? drift * dt * 0.35 : drop.speed * dt * pace * wind);
+    drop.x += drop.clinging ? drift * dt * 0.35 : drop.speed * dt * pace * (heavy ? 0.012 : wind);
+    if (heavy && !drop.clinging) {
+      drop.x = Math.min(GLASS_RIGHT - 8, Math.max(GLASS_LEFT + 8, drop.x));
+    }
     if (!drop.clinging && drop.stick && drop.y > drop.impact && drop.impact < GLASS_BOTTOM - 12) {
       drop.clinging = true;
-      drop.speed = 26 + Math.random() * 32;
-      drop.length = 7 + Math.random() * 9;
-      drop.width = 2.4 + Math.random() * 2.1;
-      drop.alpha = 0.38 + Math.random() * 0.22;
+      if (heavy) {
+        drop.speed = 18 + Math.random() * 22;
+        drop.length = 5 + Math.random() * 6;
+        drop.width = 1.05 + Math.random() * 0.85;
+        drop.alpha = 0.22 + Math.random() * 0.16;
+      } else {
+        drop.speed = 26 + Math.random() * 32;
+        drop.length = 7 + Math.random() * 9;
+        drop.width = 2.4 + Math.random() * 2.1;
+        drop.alpha = 0.38 + Math.random() * 0.22;
+      }
     }
     if (drop.clinging && drop.y > GLASS_BOTTOM) {
-      drop.x = GLASS_LEFT + Math.random() * (GLASS_RIGHT - GLASS_LEFT);
+      drop.x = GLASS_LEFT + 10 + Math.random() * (GLASS_RIGHT - GLASS_LEFT - 20);
       drop.y = -Math.random() * 24;
-      drop.speed = 26 + Math.random() * 32;
+      drop.speed = heavy ? 18 + Math.random() * 22 : 26 + Math.random() * 32;
     } else if (!drop.clinging && (drop.y - length > GLASS_BOTTOM || drop.x > GLASS_RIGHT || drop.x < GLASS_LEFT - 8)) {
-      const next = makeDrop(false);
+      const next = makeDrop(false, heavy);
       drop.x = next.x;
       drop.y = -Math.random() * 40;
       drop.speed = next.speed;
@@ -272,7 +313,11 @@ function stepDrops(pen: CanvasRenderingContext2D, drops: Drop[], dt: number, pac
       drop.alpha = next.alpha;
     }
     if (drop.clinging) {
-      drawGlassDrop(pen, drop.x, drop.y, drop.width * 0.62, length * 0.85, drop.alpha, drift * 0.08);
+      drawGlassDrop(pen, drop.x, drop.y, drop.width * (heavy ? 0.55 : 0.62), length * 0.85, drop.alpha, drift * 0.08);
+      continue;
+    }
+    if (heavy) {
+      drawSheetStreak(pen, drop.x, drop.y, length, wind, drop.width, drop.alpha);
       continue;
     }
     const x2 = drop.x + length * wind;
@@ -282,6 +327,7 @@ function stepDrops(pen: CanvasRenderingContext2D, drops: Drop[], dt: number, pac
     shade.addColorStop(0.55, `rgba(206, 218, 228, ${drop.alpha * 0.45})`);
     shade.addColorStop(1, `rgba(220, 230, 238, ${drop.alpha})`);
     pen.strokeStyle = shade;
+    pen.lineCap = "round";
     pen.lineWidth = drop.width + 0.28;
     pen.beginPath();
     pen.moveTo(drop.x, y1);
@@ -293,6 +339,34 @@ function stepDrops(pen: CanvasRenderingContext2D, drops: Drop[], dt: number, pac
     pen.lineTo(x2, drop.y);
     pen.stroke();
   }
+}
+
+/** A falling streak outside the glass: faded tail, brighter head, one shared slant. */
+function drawSheetStreak(
+  pen: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  length: number,
+  slant: number,
+  width: number,
+  alpha: number,
+) {
+  const lean = slant + Math.sin(x * 0.17) * 0.015;
+  const x2 = x + length * lean;
+  const y1 = y - length;
+  const shade = pen.createLinearGradient(x, y1, x2, y);
+  shade.addColorStop(0, "rgba(148, 166, 182, 0)");
+  shade.addColorStop(0.22, `rgba(156, 174, 190, ${alpha * 0.16})`);
+  shade.addColorStop(0.58, `rgba(178, 194, 206, ${alpha * 0.62})`);
+  shade.addColorStop(0.86, `rgba(168, 184, 198, ${alpha * 0.28})`);
+  shade.addColorStop(1, "rgba(150, 166, 182, 0)");
+  pen.strokeStyle = shade;
+  pen.lineCap = "butt";
+  pen.lineWidth = width;
+  pen.beginPath();
+  pen.moveTo(x, y1);
+  pen.lineTo(x2, y);
+  pen.stroke();
 }
 
 function drawLightning(pen: CanvasRenderingContext2D, amount: number, bolt: { x: number; y: number }[] | null) {

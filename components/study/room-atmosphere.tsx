@@ -301,7 +301,26 @@ function buildExteriorMask(image: HTMLImageElement, roomId: string, openings: Op
     }
   }
   context.putImageData(masked, 0, 0);
+  erodeExterior(context);
   return canvas;
+}
+
+/** Pull the weather mask off mullions, sills, and leaves so a streak cannot sit inside. */
+function erodeExterior(context: CanvasRenderingContext2D) {
+  const frame = context.getImageData(0, 0, IMAGE_W, IMAGE_H);
+  const source = frame.data;
+  const next = new Uint8ClampedArray(source);
+  for (let y = 1; y < IMAGE_H - 1; y += 1) {
+    for (let x = 1; x < IMAGE_W - 1; x += 1) {
+      const offset = (y * IMAGE_W + x) * 4 + 3;
+      if (!source[offset]) continue;
+      if (!source[offset - 4] || !source[offset + 4] || !source[offset - IMAGE_W * 4] || !source[offset + IMAGE_W * 4]) {
+        next[offset] = 0;
+      }
+    }
+  }
+  frame.data.set(next);
+  context.putImageData(frame, 0, 0);
 }
 
 function clipOpenings(pen: CanvasRenderingContext2D, openings: Opening[]) {
@@ -327,7 +346,16 @@ function clipOpenings(pen: CanvasRenderingContext2D, openings: Opening[]) {
   pen.clip();
 }
 
-type RainDrop = { x: number; y: number; speed: number; length: number; home: Opening; heavy: boolean };
+type RainDrop = {
+  x: number;
+  y: number;
+  speed: number;
+  length: number;
+  width: number;
+  depthAlpha: number;
+  home: Opening;
+  heavy: boolean;
+};
 type GlassBead = { x: number; y: number; speed: number; size: number; home: Opening };
 type Flake = { x: number; y: number; speed: number; drift: number; size: number; home: Opening };
 type Mote = { x: number; y: number; speed: number; sway: number; phase: number; home: Opening };
@@ -346,17 +374,35 @@ function seedRain(openings: Opening[], scale: number): RainDrop[] {
     const box = openingBounds(opening);
     const count = Math.round((18 + ((box.x1 - box.x0) * (box.y1 - box.y0)) / 14000) * scale);
     const spawn = (heavy: boolean) => {
+      const roll = Math.random();
+      const far = roll < 0.7;
+      const mid = roll < 0.92;
+      const inset = heavy ? 4 : 0;
       drops.push({
-        x: box.x0 + Math.random() * (box.x1 - box.x0),
+        x: box.x0 + inset + Math.random() * Math.max(4, box.x1 - box.x0 - inset * 2),
         y: box.y0 + Math.random() * (box.y1 - box.y0),
-        speed: heavy ? 200 + Math.random() * 160 : 120 + Math.random() * 130,
-        length: heavy ? 14 + Math.random() * 16 : 7 + Math.random() * 10,
+        speed: heavy
+          ? far
+            ? 260 + Math.random() * 120
+            : mid
+              ? 200 + Math.random() * 70
+              : 155 + Math.random() * 50
+          : 120 + Math.random() * 130,
+        length: heavy
+          ? far
+            ? 16 + Math.random() * 10
+            : mid
+              ? 28 + Math.random() * 12
+              : 40 + Math.random() * 16
+          : 7 + Math.random() * 10,
+        width: heavy ? (far ? 0.7 + Math.random() * 0.18 : mid ? 0.88 + Math.random() * 0.2 : 1.05 + Math.random() * 0.25) : 0.5,
+        depthAlpha: heavy ? (far ? 0.14 + Math.random() * 0.08 : mid ? 0.22 + Math.random() * 0.1 : 0.32 + Math.random() * 0.1) : 0,
         home: opening,
         heavy,
       });
     };
     for (let i = 0; i < count; i += 1) spawn(false);
-    for (let i = 0; i < count * 3; i += 1) spawn(true);
+    for (let i = 0; i < count * 2; i += 1) spawn(true);
   }
   return drops;
 }
@@ -383,43 +429,57 @@ function drawBeads(pen: CanvasRenderingContext2D, beads: GlassBead[], dt: number
   const heavy = amount > 0.7;
   for (const bead of beads) {
     if (!heavy && bead.size < 1.5 && (bead.x * 4) % 1 > 0.55) continue;
+    // Heavy rain keeps only a few larger beads on the glass. The rest is falling water.
+    if (heavy && bead.size < 2.15) continue;
     const box = openingBounds(bead.home);
-    bead.y += bead.speed * dt * (heavy ? 1.25 : 1);
-    bead.x += Math.sin(bead.y * 0.05 + bead.size) * 10 * dt;
+    bead.y += bead.speed * dt * (heavy ? 0.9 : 1);
+    bead.x += Math.sin(bead.y * 0.05 + bead.size) * (heavy ? 4 : 10) * dt;
     if (bead.y > box.y1 || bead.x < box.x0 || bead.x > box.x1) {
       bead.y = box.y0 - Math.random() * 16;
       bead.x = box.x0 + Math.random() * (box.x1 - box.x0);
     }
     const sway = Math.sin(bead.y * 0.045 + bead.size * 4);
-    const tail = bead.size * (heavy ? 3.2 : 2.4);
-    drawGlassDrop(pen, bead.x, bead.y, bead.size * 0.7, tail, heavy ? 0.55 : 0.4, -sway * bead.size * 0.25);
+    const tail = bead.size * (heavy ? 2.1 : 2.4);
+    drawGlassDrop(pen, bead.x, bead.y, bead.size * (heavy ? 0.5 : 0.7), tail, heavy ? 0.32 : 0.4, -sway * bead.size * 0.15);
   }
 }
 
 function drawRain(pen: CanvasRenderingContext2D, drops: RainDrop[], dt: number, amount: number) {
   const heavy = amount > 0.7;
-  const pace = heavy ? 1.7 : 0.75 + amount;
-  pen.lineCap = "round";
+  const pace = heavy ? 1.32 : 0.75 + amount;
+  const slant = heavy ? 0.05 : 0.04;
   for (const drop of drops) {
     if (drop.heavy && !heavy) continue;
     if (!heavy && drop.speed > 210 && (drop.x * 10) % 1 > amount + 0.15) continue;
     const box = openingBounds(drop.home);
     drop.y += drop.speed * dt * pace;
-    drop.x += drop.speed * dt * pace * (heavy ? 0.08 : 0.04);
+    drop.x += drop.speed * dt * pace * (heavy ? 0.016 : slant);
+    if (heavy) drop.x = Math.min(box.x1 - 3, Math.max(box.x0 + 3, drop.x));
     if (drop.y - drop.length > box.y1 || drop.x > box.x1) {
       drop.y = box.y0 - Math.random() * 30;
-      drop.x = box.x0 + Math.random() * (box.x1 - box.x0);
+      drop.x = box.x0 + (heavy ? 4 : 0) + Math.random() * Math.max(4, box.x1 - box.x0 - (heavy ? 8 : 0));
     }
-    const alpha = heavy ? 0.42 + amount * 0.22 : (0.18 + amount * 0.22) * (drop.speed > 200 ? 1 : 0.82);
+    const alpha = drop.heavy ? drop.depthAlpha : (0.18 + amount * 0.22) * (drop.speed > 200 ? 1 : 0.82);
     const y1 = drop.y - drop.length;
-    const shade = pen.createLinearGradient(drop.x, y1, drop.x, drop.y);
-    shade.addColorStop(0, "rgba(170, 186, 204, 0)");
-    shade.addColorStop(1, `rgba(186, 200, 214, ${alpha})`);
+    const lean = drop.heavy ? slant + Math.sin(drop.x * 0.13 + drop.length) * 0.028 : 0.08;
+    const x2 = drop.x + drop.length * lean;
+    const shade = pen.createLinearGradient(drop.x, y1, x2, drop.y);
+    if (drop.heavy) {
+      shade.addColorStop(0, "rgba(136, 154, 170, 0)");
+      shade.addColorStop(0.24, `rgba(148, 166, 182, ${alpha * 0.18})`);
+      shade.addColorStop(0.6, `rgba(166, 182, 196, ${alpha * 0.58})`);
+      shade.addColorStop(0.88, `rgba(154, 170, 184, ${alpha * 0.22})`);
+      shade.addColorStop(1, "rgba(140, 156, 172, 0)");
+    } else {
+      shade.addColorStop(0, "rgba(170, 186, 204, 0)");
+      shade.addColorStop(1, `rgba(186, 200, 214, ${alpha})`);
+    }
     pen.strokeStyle = shade;
-    pen.lineWidth = heavy ? 1.15 : 0.5;
+    pen.lineCap = drop.heavy ? "butt" : "round";
+    pen.lineWidth = drop.heavy ? drop.width : 0.5;
     pen.beginPath();
     pen.moveTo(drop.x, y1);
-    pen.lineTo(drop.x + drop.length * 0.08, drop.y);
+    pen.lineTo(x2, drop.y);
     pen.stroke();
   }
 }
