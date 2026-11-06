@@ -82,6 +82,8 @@ export function ExteriorWeather({
     const flakes = spec.precip === "snow" ? seedSnow(spec.openings) : [];
     const motes = seedMotes(spec.openings, spec.drift);
     const stars = spec.precip === "cloud" ? seedStars(spec.openings) : [];
+    const maskRain = spec.precip === "rain" || spec.precip === "snow" || spec.drift !== "none";
+    let exterior: HTMLCanvasElement | null = null;
     let stopped = false;
     let last = performance.now();
     let frames = 0;
@@ -98,6 +100,18 @@ export function ExteriorWeather({
     resize();
     const observer = new ResizeObserver(resize);
     if (canvas.parentElement) observer.observe(canvas.parentElement);
+
+    let maskFailed = false;
+    if (maskRain) {
+      const image = new Image();
+      image.src = `/rooms/${roomId}.jpg`;
+      void image.decode().then(() => {
+        if (stopped) return;
+        exterior = buildExteriorMask(image, roomId, spec.openings);
+      }).catch(() => {
+        maskFailed = true;
+      });
+    }
 
     const tick = (now: number) => {
       if (stopped) return;
@@ -124,12 +138,18 @@ export function ExteriorWeather({
 
       view.save();
       clipOpenings(view, spec.openings);
-      if (pace > 0 && amount > 0 && spec.precip === "rain") drawRain(view, drops, dt * pace, amount);
-      if (pace > 0 && amount > 0 && spec.precip === "snow") drawSnow(view, flakes, dt * pace, amount);
+      const outdoorsReady = !maskRain || exterior || maskFailed;
+      if (outdoorsReady && pace > 0 && amount > 0 && spec.precip === "rain") drawRain(view, drops, dt * pace, amount);
+      if (outdoorsReady && pace > 0 && amount > 0 && spec.precip === "snow") drawSnow(view, flakes, dt * pace, amount);
       if (pace > 0 && spec.precip === "cloud") drawClouds(view, spec.openings, now / 1000, amount, pace);
       if (pace > 0 && stars.length > 0) drawStars(view, stars, now / 1000, sky);
-      if (pace > 0 && motes.length > 0) drawMotes(view, motes, dt * pace, spec.drift, sky);
+      if (outdoorsReady && pace > 0 && motes.length > 0) drawMotes(view, motes, dt * pace, spec.drift, sky);
       view.restore();
+      if (exterior) {
+        view.globalCompositeOperation = "destination-in";
+        view.drawImage(exterior, 0, 0);
+        view.globalCompositeOperation = "source-over";
+      }
       handle = requestAnimationFrame(tick);
     };
     handle = requestAnimationFrame(tick);
@@ -217,6 +237,66 @@ function SteamCanvas({
   }, [canvasRef, motionRef, roomId]);
 
   return <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 z-[2]" aria-hidden data-atmosphere="steam" />;
+}
+
+function exteriorPixel(roomId: string, red: number, green: number, blue: number) {
+  const max = Math.max(red, green, blue);
+  if (red > 185 && green > 120 && blue < 110) return false;
+  if (roomId === "forest-cottage") {
+    if (red > 100 && red > blue + 18 && green > 55) return false;
+    return max > 12;
+  }
+  if (roomId === "night-cafe" || roomId === "midnight-library" || roomId === "snowy-cabin") {
+    if (red > blue + 18 && red > 55) return false;
+    if (roomId === "night-cafe" && green > red + 14 && green > 32) return false;
+    return blue > 16;
+  }
+  if (roomId === "japanese-garden") {
+    if (red > 95 && red > blue + 28 && green > 50) return false;
+    return true;
+  }
+  if (roomId === "autumn-library") return (red + green + blue) / 3 > 130;
+  if (roomId === "ocean-view") {
+    if (green > red + 18 && green > 70 && blue < 170) return false;
+    if (red > blue + 28 && blue < 95 && green < 130) return false;
+    return max > 75;
+  }
+  if (roomId === "paris-apartment") {
+    if (max < 75 && red >= blue) return false;
+    return true;
+  }
+  return true;
+}
+
+function buildExteriorMask(image: HTMLImageElement, roomId: string, openings: Opening[]) {
+  const canvas = document.createElement("canvas");
+  canvas.width = IMAGE_W;
+  canvas.height = IMAGE_H;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) return null;
+  context.drawImage(image, 0, 0, IMAGE_W, IMAGE_H);
+  const source = context.getImageData(0, 0, IMAGE_W, IMAGE_H).data;
+  const masked = context.createImageData(IMAGE_W, IMAGE_H);
+  for (const opening of openings) {
+    if (opening.shape === "ellipse") continue;
+    const box = openingBounds(opening);
+    const x0 = Math.max(0, Math.floor(box.x0));
+    const y0 = Math.max(0, Math.floor(box.y0));
+    const x1 = Math.min(IMAGE_W, Math.ceil(box.x1));
+    const y1 = Math.min(IMAGE_H, Math.ceil(box.y1));
+    for (let y = y0; y < y1; y += 1) {
+      for (let x = x0; x < x1; x += 1) {
+        const offset = (y * IMAGE_W + x) * 4;
+        if (!exteriorPixel(roomId, source[offset], source[offset + 1], source[offset + 2])) continue;
+        masked.data[offset] = 255;
+        masked.data[offset + 1] = 255;
+        masked.data[offset + 2] = 255;
+        masked.data[offset + 3] = 255;
+      }
+    }
+  }
+  context.putImageData(masked, 0, 0);
+  return canvas;
 }
 
 function clipOpenings(pen: CanvasRenderingContext2D, openings: Opening[]) {

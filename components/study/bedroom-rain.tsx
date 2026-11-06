@@ -7,9 +7,9 @@ export type RainIntensity = "off" | "light" | "heavy";
 
 const IMAGE_W = 1280;
 const IMAGE_H = 720;
-const GLASS_LEFT = 730;
-const GLASS_RIGHT = 1276;
-const GLASS_BOTTOM = 408;
+const GLASS_LEFT = 748;
+const GLASS_RIGHT = 1260;
+const GLASS_BOTTOM = 392;
 
 const LEVELS: Record<Exclude<RainIntensity, "off">, { streaks: number; beads: number; pace: number; wind: number }> = {
   light: { streaks: 26, beads: 14, pace: 0.62, wind: 0.02 },
@@ -328,18 +328,17 @@ function buildGlassMask(image: HTMLImageElement) {
       if (isGlass(source[offset], source[offset + 1], source[offset + 2], x, y)) glass[index] = 1;
     }
   }
-  for (let y = 1; y < IMAGE_H - 1; y += 1) {
-    for (let x = GLASS_LEFT; x < IMAGE_W - 1; x += 1) {
-      const index = y * IMAGE_W + x;
-      if (glass[index]) continue;
-      const offset = index * 4;
-      const red = source[offset];
-      const green = source[offset + 1];
-      const blue = source[offset + 2];
-      if (green > red + 15 && green > 40) continue;
-      const neighbors = glass[index - 1] + glass[index + 1] + glass[index - IMAGE_W] + glass[index + IMAGE_W];
-      if (neighbors >= 3 && blue > red && blue > 25 && y < GLASS_BOTTOM) glass[index] = 1;
+  // Pull the mask in from the mullions and the sill so a streak cannot sit on the frame.
+  for (let pass = 0; pass < 2; pass += 1) {
+    const next = new Uint8Array(glass);
+    for (let y = 1; y < IMAGE_H - 1; y += 1) {
+      for (let x = 1; x < IMAGE_W - 1; x += 1) {
+        const index = y * IMAGE_W + x;
+        if (!glass[index]) continue;
+        if (!glass[index - 1] || !glass[index + 1] || !glass[index - IMAGE_W] || !glass[index + IMAGE_W]) next[index] = 0;
+      }
     }
+    glass.set(next);
   }
   const masked = context.createImageData(IMAGE_W, IMAGE_H);
   for (let index = 0; index < glass.length; index += 1) {
