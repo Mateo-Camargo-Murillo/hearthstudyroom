@@ -172,7 +172,10 @@ function startLayer(context: AudioContext, destination: GainNode, id: SoundId, b
     stops.push(() => source.stop());
   };
 
-  if (id === "rain" || id === "heavy-rain") loop("bandpass", id === "heavy-rain" ? 900 : 1400, 0.4, 0.7);
+  if (id === "rain" || id === "heavy-rain") {
+    loop("bandpass", id === "heavy-rain" ? 680 : 1200, 0.5, id === "heavy-rain" ? 1 : 0.85);
+    if (id === "heavy-rain") loop("lowpass", 260, 0.7, 0.55);
+  }
   if (id === "fireplace") loop("lowpass", 420, 0.6, 0.8);
   if (id === "cafe") loop("bandpass", 700, 0.5, 0.45);
   if (id === "thunderstorm") loop("lowpass", 240, 0.5, 0.85);

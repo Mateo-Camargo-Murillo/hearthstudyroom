@@ -37,6 +37,7 @@ import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { ambienceBed, layersFor } from "@/lib/ambience";
 import { getSoundEngine } from "@/lib/audio/engine";
 import { isMusicId, MUSIC_PIECES, type MusicId } from "@/lib/music";
 import { loadGuest, loadTimerSnapshot, saveGuest, saveTimerSnapshot, type GuestState } from "@/lib/guest-store";
@@ -105,6 +106,7 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
   const [weather, setWeather] = useState<SkyWeather>("light");
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay | null>(null);
   const [audioState, setAudioState] = useState("none");
+  const [ambienceEnabled, setAmbienceEnabled] = useState(true);
   const [musicId, setMusicId] = useState<MusicId>("rainy-lofi");
   const [musicOn, setMusicOn] = useState(false);
   const [musicVolume, setMusicVolume] = useState(0.6);
@@ -192,6 +194,7 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
     if (isMusicId(storedMusic)) setMusicId(storedMusic);
     const storedMusicVolume = Number(window.localStorage.getItem("hearth.musicVolume"));
     if (Number.isFinite(storedMusicVolume)) setMusicVolume(Math.min(1, Math.max(0, storedMusicVolume)));
+    if (window.localStorage.getItem("hearth.ambience") === "off") setAmbienceEnabled(false);
   }, []);
 
   useEffect(() => {
@@ -261,24 +264,37 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
     return () => window.clearTimeout(handle);
   }, [prefs, ready, user]);
 
-  useEffect(() => {
-    if (!ready) return;
+  const ambienceEnabledRef = useRef(ambienceEnabled);
+  ambienceEnabledRef.current = ambienceEnabled;
+  const weatherRef = useRef(weather);
+  weatherRef.current = weather;
+
+  function startAmbience(sky = weatherRef.current) {
     const engine = getSoundEngine();
-    const active = prefs.activeSounds
-      .map((id) => getSound(id))
-      .filter((sound): sound is NonNullable<typeof sound> => Boolean(sound))
-      .filter((sound) => premium || !sound.premium)
-      .slice(0, premium ? 6 : 1)
-      .map((sound) => ({ id: sound.id, volume: prefs.soundVolumes[sound.id] ?? 0.5 }));
+    const roomId = getRoom(prefsRef.current.lastRoom)?.id ?? "rainy-bedroom";
+    const active = layersFor(roomId, sky, prefsRef.current, Boolean(meRef.current?.entitlement.premium), ambienceEnabledRef.current);
     if (active.length === 0) {
       engine.stop();
+      setAudioState("none");
       return;
     }
     void engine.resume().then(() => {
-      engine.sync(active, prefs.masterVolume);
+      engine.sync(active, prefsRef.current.masterVolume);
       setAudioState(engine.contextState());
-    }).catch(() => setAudioState("blocked"));
-  }, [prefs.activeSounds, prefs.soundVolumes, prefs.masterVolume, premium, ready]);
+    }).catch(() => setAudioState(engine.contextState() === "running" ? "running" : "suspended"));
+  }
+
+  useEffect(() => {
+    if (!ready) return;
+    startAmbience();
+    const unlock = () => startAmbience();
+    window.addEventListener("pointerdown", unlock, true);
+    window.addEventListener("keydown", unlock, true);
+    return () => {
+      window.removeEventListener("pointerdown", unlock, true);
+      window.removeEventListener("keydown", unlock, true);
+    };
+  }, [prefs.activeSounds, prefs.soundVolumes, prefs.masterVolume, premium, ready, weather, room.id, ambienceEnabled]);
 
   useEffect(() => {
     if (!ready) return;
@@ -388,6 +404,8 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
   function setStoredWeather(next: SkyWeather) {
     setWeather(next);
     chooseWeather(next);
+    weatherRef.current = next;
+    startAmbience(next);
   }
 
   function setStoredTime(next: TimeOfDay) {
@@ -430,6 +448,15 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
       return;
     }
     const engine = getSoundEngine();
+    const automatic = prefsRef.current.activeSounds.length === 0 && ambienceEnabledRef.current && ambienceBed(room.id, weatherRef.current)?.id === id;
+    if (automatic) {
+      ambienceEnabledRef.current = false;
+      setAmbienceEnabled(false);
+      window.localStorage.setItem("hearth.ambience", "off");
+      engine.stop();
+      setAudioState("none");
+      return;
+    }
     try {
       await engine.resume();
     } catch {
@@ -646,6 +673,13 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
                         </button>
                       ))}
                     </div>
+                    <p className="text-xs text-[#f6efe4]/65" data-audio-state={audioState}>
+                      {audioState === "running"
+                        ? `${getSound(layersFor(room.id, weather, prefs, premium, ambienceEnabled)[0]?.id ?? "")?.name ?? "The room"} is playing.`
+                        : audioState === "none"
+                          ? "Sound is off."
+                          : "Click the room once if you don't hear it yet."}
+                    </p>
                   </div>
                 </div>
               )}
@@ -702,10 +736,12 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
                   </div>
                   <div className="space-y-2 border-t border-[#e7c27a]/25 pt-3">
                     <p className="font-heading text-xl">Sounds</p>
-                    <p className="text-xs text-[#f6efe4]/65">Rain and room tone, made in the browser. Nothing plays until you press play.</p>
+                    <p className="text-xs text-[#f6efe4]/65">The room plays its weather on its own. These sounds replace it when you press play.</p>
                     {SOUNDS.map((sound) => {
                       const locked = sound.premium && !premium;
-                      const on = prefs.activeSounds.includes(sound.id);
+                      const bed = ambienceBed(room.id, weather);
+                      const automatic = prefs.activeSounds.length === 0 && ambienceEnabled && bed?.id === sound.id;
+                      const on = prefs.activeSounds.includes(sound.id) || (automatic && !locked);
                       return (
                         <div key={sound.id} className="rounded-2xl border border-[#e7c27a]/20 px-3 py-2">
                           <div className="flex items-center justify-between gap-2">
@@ -736,7 +772,13 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
                       </button>
                     </div>
                     <p className="text-xs text-[#f6efe4]/65" data-audio-state={audioState}>
-                      {audioState === "running" ? "Sound is on." : audioState === "blocked" || audioState === "suspended" ? "The browser is holding the sound. Press play again." : "Sound is off."}
+                      {audioState === "running"
+                        ? "Sound is on."
+                        : audioState === "blocked"
+                          ? "The browser is holding the sound. Click the room once, then press play."
+                          : audioState === "suspended"
+                            ? "Click the room once to start the sound."
+                            : "Sound is off."}
                     </p>
                   </div>
                 </div>
