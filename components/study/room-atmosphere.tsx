@@ -322,7 +322,7 @@ function clipOpenings(pen: CanvasRenderingContext2D, openings: Opening[]) {
   pen.clip();
 }
 
-type RainDrop = { x: number; y: number; speed: number; length: number; home: Opening };
+type RainDrop = { x: number; y: number; speed: number; length: number; home: Opening; heavy: boolean };
 type Flake = { x: number; y: number; speed: number; drift: number; size: number; home: Opening };
 type Mote = { x: number; y: number; speed: number; sway: number; phase: number; home: Opening };
 type Star = { x: number; y: number; phase: number; size: number };
@@ -339,38 +339,43 @@ function seedRain(openings: Opening[], scale: number): RainDrop[] {
   for (const opening of openings) {
     const box = openingBounds(opening);
     const count = Math.round((18 + ((box.x1 - box.x0) * (box.y1 - box.y0)) / 14000) * scale);
-    for (let i = 0; i < count; i += 1) {
+    const spawn = (heavy: boolean) => {
       drops.push({
         x: box.x0 + Math.random() * (box.x1 - box.x0),
         y: box.y0 + Math.random() * (box.y1 - box.y0),
-        speed: 120 + Math.random() * 130,
-        length: 7 + Math.random() * 10,
+        speed: heavy ? 200 + Math.random() * 160 : 120 + Math.random() * 130,
+        length: heavy ? 14 + Math.random() * 16 : 7 + Math.random() * 10,
         home: opening,
+        heavy,
       });
-    }
+    };
+    for (let i = 0; i < count; i += 1) spawn(false);
+    for (let i = 0; i < count * 3; i += 1) spawn(true);
   }
   return drops;
 }
 
 function drawRain(pen: CanvasRenderingContext2D, drops: RainDrop[], dt: number, amount: number) {
-  const pace = 0.75 + amount;
+  const heavy = amount > 0.7;
+  const pace = heavy ? 1.7 : 0.75 + amount;
   pen.lineCap = "round";
   for (const drop of drops) {
-    if (amount < 0.7 && drop.speed > 210 && (drop.x * 10) % 1 > amount + 0.15) continue;
+    if (drop.heavy && !heavy) continue;
+    if (!heavy && drop.speed > 210 && (drop.x * 10) % 1 > amount + 0.15) continue;
     const box = openingBounds(drop.home);
     drop.y += drop.speed * dt * pace;
-    drop.x += drop.speed * dt * pace * 0.04;
+    drop.x += drop.speed * dt * pace * (heavy ? 0.08 : 0.04);
     if (drop.y - drop.length > box.y1 || drop.x > box.x1) {
       drop.y = box.y0 - Math.random() * 30;
       drop.x = box.x0 + Math.random() * (box.x1 - box.x0);
     }
-    const alpha = (0.18 + amount * 0.22) * (drop.speed > 200 ? 1 : 0.82);
+    const alpha = heavy ? 0.42 + amount * 0.22 : (0.18 + amount * 0.22) * (drop.speed > 200 ? 1 : 0.82);
     const y1 = drop.y - drop.length;
     const shade = pen.createLinearGradient(drop.x, y1, drop.x, drop.y);
     shade.addColorStop(0, "rgba(170, 186, 204, 0)");
     shade.addColorStop(1, `rgba(186, 200, 214, ${alpha})`);
     pen.strokeStyle = shade;
-    pen.lineWidth = amount > 0.7 ? 0.85 : 0.5;
+    pen.lineWidth = heavy ? 1.15 : 0.5;
     pen.beginPath();
     pen.moveTo(drop.x, y1);
     pen.lineTo(drop.x + drop.length * 0.08, drop.y);

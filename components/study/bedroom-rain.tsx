@@ -13,7 +13,7 @@ const GLASS_BOTTOM = 392;
 
 const LEVELS: Record<Exclude<RainIntensity, "off">, { streaks: number; beads: number; pace: number; wind: number }> = {
   light: { streaks: 26, beads: 14, pace: 0.62, wind: 0.02 },
-  heavy: { streaks: 150, beads: 72, pace: 1.45, wind: 0.1 },
+  heavy: { streaks: 420, beads: 180, pace: 2.05, wind: 0.2 },
 };
 
 type Drop = {
@@ -241,7 +241,9 @@ function makeDrop(clinging: boolean): Drop {
 function stepDrops(pen: CanvasRenderingContext2D, drops: Drop[], dt: number, pace: number, wind: number) {
   pen.lineCap = "round";
   for (const drop of drops) {
-    const drift = drop.clinging ? Math.sin(drop.y * 0.08 + drop.impact) * 6 : drop.length * wind;
+    const falling = wind > 0.08 && !drop.clinging;
+    const length = drop.length * (falling ? 1.55 : 1);
+    const drift = drop.clinging ? Math.sin(drop.y * 0.08 + drop.impact) * 6 : length * wind;
     drop.y += drop.speed * dt * pace;
     drop.x += drop.speed * dt * pace * (drop.clinging ? wind * 0.15 : wind) + (drop.clinging ? drift * dt * 0.15 : 0);
     if (!drop.clinging && drop.stick && drop.y > drop.impact && drop.impact < GLASS_BOTTOM - 12) {
@@ -263,8 +265,8 @@ function stepDrops(pen: CanvasRenderingContext2D, drops: Drop[], dt: number, pac
       drop.stick = next.stick;
       drop.alpha = next.alpha;
     }
-    const x2 = drop.x + (drop.clinging ? drift * 0.08 : drop.length * wind);
-    const y1 = drop.y - drop.length;
+    const x2 = drop.x + (drop.clinging ? drift * 0.08 : length * wind);
+    const y1 = drop.y - length;
     const shade = pen.createLinearGradient(drop.x, y1, x2, drop.y);
     shade.addColorStop(0, "rgba(210, 220, 230, 0)");
     shade.addColorStop(0.55, `rgba(206, 218, 228, ${drop.alpha * 0.45})`);
