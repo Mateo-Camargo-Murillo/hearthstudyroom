@@ -22,7 +22,7 @@ npm run dev
 
 Open http://127.0.0.1:3457
 
-Midnight Library and Rainy Bedroom are the animated rooms. In the library, rain stays in the gothic windows, the candles flicker, and lightning flashes outside. In the bedroom, rain hits only the window glass. Weather, under Rain on the bedroom window, switches that rain between Off, Light, Steady, and Heavy. Playing Heavy rain or Thunderstorm sets it to Heavy, and Thunderstorm also flashes the glass. Settings, under Room animation, has Animations On, Animations Off, and Reduced Motion. On is the default unless the device asks for reduced motion. A saved choice is kept.
+Midnight Library and Rainy Bedroom are the animated rooms. In the library, rain stays in the gothic windows, the candles flicker, and lightning flashes outside. In the bedroom, rain hits only the window glass. Weather turns that rain on or off. Premium weather, at the bottom of the same panel, switches it between Steady Rain, Heavy Rain, Thunder Storm, and Hurricane. Settings, under Room animation, has Animations On, Animations Off, and Reduced Motion. On is the default unless the device asks for reduced motion. A saved choice is kept.
 
 ```bash
 npm test

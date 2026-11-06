@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import type { LifeMotion } from "@/components/study/midnight-life";
 
-export type RainIntensity = "off" | "light" | "steady" | "heavy";
+export type RainIntensity = "off" | "steady" | "heavy" | "hurricane";
 
 const IMAGE_W = 1280;
 const IMAGE_H = 720;
@@ -11,10 +11,10 @@ const GLASS_LEFT = 730;
 const GLASS_RIGHT = 1276;
 const GLASS_BOTTOM = 408;
 
-const LEVELS: Record<Exclude<RainIntensity, "off">, { streaks: number; beads: number; pace: number }> = {
-  light: { streaks: 34, beads: 16, pace: 0.72 },
-  steady: { streaks: 96, beads: 36, pace: 1 },
-  heavy: { streaks: 180, beads: 58, pace: 1.32 },
+const LEVELS: Record<Exclude<RainIntensity, "off">, { streaks: number; beads: number; pace: number; wind: number }> = {
+  steady: { streaks: 96, beads: 36, pace: 1, wind: 0.05 },
+  heavy: { streaks: 180, beads: 58, pace: 1.32, wind: 0.08 },
+  hurricane: { streaks: 320, beads: 90, pace: 1.85, wind: 0.24 },
 };
 
 type Drop = {
@@ -105,13 +105,14 @@ export function BedroomRain({
         pen.setTransform(1, 0, 0, 1, 0, 0);
         pen.globalCompositeOperation = "source-over";
         pen.clearRect(0, 0, IMAGE_W, IMAGE_H);
-        stepDrops(pen, drops, dt, pace);
+        stepDrops(pen, drops, dt, pace, level.wind);
 
         let pulse = 0;
         if (stormRef.current && motionRef.current !== "reduced" && now > nextBolt) {
           flashAge = 0;
           bolt = makeBolt();
-          nextBolt = now + 9000 + Math.random() * 12000;
+          const gap = intensity === "hurricane" ? 3200 + Math.random() * 3800 : 9000 + Math.random() * 12000;
+          nextBolt = now + gap;
         }
         if (flashAge >= 0) {
           flashAge += dt;
@@ -199,10 +200,10 @@ function makeDrop(clinging: boolean): Drop {
   };
 }
 
-function stepDrops(pen: CanvasRenderingContext2D, drops: Drop[], dt: number, pace: number) {
+function stepDrops(pen: CanvasRenderingContext2D, drops: Drop[], dt: number, pace: number, wind: number) {
   for (const drop of drops) {
     drop.y += drop.speed * dt * pace;
-    drop.x += drop.speed * dt * pace * (drop.clinging ? 0.015 : 0.045);
+    drop.x += drop.speed * dt * pace * (drop.clinging ? wind * 0.25 : wind);
     if (!drop.clinging && drop.y > drop.impact && drop.impact < GLASS_BOTTOM - 8) {
       drop.clinging = true;
       drop.speed = 70 + Math.random() * 90;
@@ -235,7 +236,7 @@ function stepDrops(pen: CanvasRenderingContext2D, drops: Drop[], dt: number, pac
       pen.lineWidth = drop.width;
       pen.beginPath();
       pen.moveTo(drop.x, drop.y - drop.length);
-      pen.lineTo(drop.x + drop.length * 0.08, drop.y);
+      pen.lineTo(drop.x + drop.length * wind, drop.y);
       pen.stroke();
     }
   }

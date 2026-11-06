@@ -72,10 +72,15 @@ type Me = {
 };
 
 type MotionChoice = "on" | "off" | "reduced";
-type RainChoice = "off" | "light" | "steady" | "heavy";
+type RainChoice = "on" | "off";
+type RainStyle = "steady" | "heavy" | "thunder" | "hurricane";
 
 function chooseRain(next: RainChoice) {
   window.localStorage.setItem("hearth.rain", next);
+}
+
+function chooseRainStyle(next: RainStyle) {
+  window.localStorage.setItem("hearth.rainStyle", next);
 }
 
 function chooseMotion(next: MotionChoice) {
@@ -93,7 +98,8 @@ export function StudyApp() {
   const [deskHidden, setDeskHidden] = useState(false);
   const [timerHidden, setTimerHidden] = useState(false);
   const [motion, setMotion] = useState<MotionChoice>("on");
-  const [rain, setRain] = useState<RainChoice>("steady");
+  const [rain, setRain] = useState<RainChoice>("on");
+  const [rainStyle, setRainStyle] = useState<RainStyle>("steady");
   const [audioState, setAudioState] = useState("none");
   const [panel, setPanel] = useState<"timer" | "sounds" | "tasks" | "rooms" | "music" | "settings" | null>(null);
   const [upgrade, setUpgrade] = useState<string | null>(null);
@@ -167,7 +173,11 @@ export function StudyApp() {
     if (stored === "on" || stored === "off" || stored === "reduced") setMotion(stored);
     else if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) setMotion("reduced");
     const storedRain = window.localStorage.getItem("hearth.rain");
-    if (storedRain === "off" || storedRain === "light" || storedRain === "steady" || storedRain === "heavy") setRain(storedRain);
+    if (storedRain === "off") setRain("off");
+    else if (storedRain === "on" || storedRain === "light" || storedRain === "steady" || storedRain === "heavy") setRain("on");
+    const storedStyle = window.localStorage.getItem("hearth.rainStyle");
+    if (storedStyle === "steady" || storedStyle === "heavy" || storedStyle === "thunder" || storedStyle === "hurricane") setRainStyle(storedStyle);
+    else if (storedRain === "heavy") setRainStyle("heavy");
   }, []);
 
   useEffect(() => {
@@ -354,6 +364,16 @@ export function StudyApp() {
     chooseRain(next);
   }
 
+  function setStoredStyle(next: RainStyle) {
+    if (!premium) {
+      setUpgrade("premium weather");
+      return;
+    }
+    setRainStyle(next);
+    chooseRainStyle(next);
+    setStoredRain("on");
+  }
+
   async function toggleSound(id: SoundId) {
     const sound = getSound(id);
     if (!sound) return;
@@ -381,10 +401,6 @@ export function StudyApp() {
     engine.sync(active, current.masterVolume);
     setAudioState(active.length > 0 ? engine.contextState() : "none");
     setPrefs({ ...current, activeSounds });
-    if (!on) {
-      if (id === "heavy-rain" || id === "thunderstorm") setStoredRain("heavy");
-      else if (id === "rain") setStoredRain(rain === "off" ? "steady" : rain);
-    }
   }
 
   async function addTask() {
@@ -471,7 +487,13 @@ export function StudyApp() {
 
   return (
     <div className="relative h-dvh overflow-hidden text-[#f6efe4]">
-      <RoomScene roomId={room.id} priority motion={motion} rain={rain} storm={prefs.activeSounds.includes("thunderstorm")} />
+      <RoomScene
+        roomId={room.id}
+        priority
+        motion={motion}
+        rain={rain === "on" ? (premium && rainStyle === "hurricane" ? "hurricane" : premium && (rainStyle === "heavy" || rainStyle === "thunder") ? "heavy" : "steady") : "off"}
+        storm={rain === "on" && premium && (rainStyle === "thunder" || rainStyle === "hurricane")}
+      />
 
       {showDesk && (
         <header className="absolute inset-x-0 top-0 z-20 flex items-center gap-2 px-3 py-3 md:px-5">
@@ -531,17 +553,17 @@ export function StudyApp() {
                   <p className="font-heading text-2xl">Weather</p>
                   <div className="space-y-2 text-sm">
                     <p id="rain-label">Rain on the bedroom window</p>
-                    <div role="radiogroup" aria-labelledby="rain-label" className="grid grid-cols-4 gap-1 rounded-2xl border border-[#e7c27a]/25 p-1">
-                      {(["off", "light", "steady", "heavy"] as const).map((choice) => (
+                    <div role="radiogroup" aria-labelledby="rain-label" className="grid grid-cols-2 gap-1 rounded-2xl border border-[#e7c27a]/25 p-1">
+                      {(["on", "off"] as const).map((choice) => (
                         <button
                           key={choice}
                           type="button"
                           role="radio"
                           aria-checked={rain === choice}
-                          className={`rounded-xl px-1 py-1.5 text-xs ${rain === choice ? "bg-[#e7c27a] text-[#1a120c]" : "text-[#f6efe4]/80"}`}
+                          className={`rounded-xl px-2 py-1.5 text-xs ${rain === choice ? "bg-[#e7c27a] text-[#1a120c]" : "text-[#f6efe4]/80"}`}
                           onClick={() => setStoredRain(choice)}
                         >
-                          {choice === "off" ? "Off" : choice === "light" ? "Light" : choice === "steady" ? "Steady" : "Heavy"}
+                          {choice === "on" ? "On" : "Off"}
                         </button>
                       ))}
                     </div>
@@ -585,6 +607,29 @@ export function StudyApp() {
                   <p className="text-xs text-[#f6efe4]/65" data-audio-state={audioState}>
                     {audioState === "running" ? "Sound is on." : audioState === "blocked" || audioState === "suspended" ? "The browser is holding the sound. Press play again." : "Sound is off."}
                   </p>
+                  <div className="space-y-2 border-t border-[#e7c27a]/25 pt-3 text-sm">
+                    <p id="premium-weather-label" className="font-heading text-xl">Premium weather {!premium && <Lock className="inline size-3.5" aria-label="Premium" />}</p>
+                    <p className="text-xs text-[#f6efe4]/65">Changes the rain on the bedroom window.</p>
+                    <div role="radiogroup" aria-labelledby="premium-weather-label" className="grid grid-cols-2 gap-1">
+                      {([
+                        ["steady", "Steady Rain"],
+                        ["heavy", "Heavy Rain"],
+                        ["thunder", "Thunder Storm"],
+                        ["hurricane", "Hurricane"],
+                      ] as const).map(([choice, label]) => (
+                        <button
+                          key={choice}
+                          type="button"
+                          role="radio"
+                          aria-checked={premium && rainStyle === choice}
+                          className={`rounded-xl border px-2 py-2 text-xs ${premium && rainStyle === choice ? "border-[#e7c27a] bg-[#e7c27a] text-[#1a120c]" : "border-[#e7c27a]/25 text-[#f6efe4]/80"}`}
+                          onClick={() => setStoredStyle(choice)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               )}
               {panel === "tasks" && (
