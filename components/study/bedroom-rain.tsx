@@ -1,0 +1,316 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import type { LifeMotion } from "@/components/study/midnight-life";
+
+export type RainIntensity = "off" | "light" | "steady" | "heavy";
+
+const IMAGE_W = 1280;
+const IMAGE_H = 720;
+const GLASS_LEFT = 730;
+const GLASS_RIGHT = 1276;
+const GLASS_BOTTOM = 408;
+
+const LEVELS: Record<Exclude<RainIntensity, "off">, { streaks: number; beads: number; pace: number }> = {
+  light: { streaks: 34, beads: 16, pace: 0.72 },
+  steady: { streaks: 96, beads: 36, pace: 1 },
+  heavy: { streaks: 180, beads: 58, pace: 1.32 },
+};
+
+type Drop = {
+  x: number;
+  y: number;
+  speed: number;
+  length: number;
+  width: number;
+  impact: number;
+  clinging: boolean;
+};
+
+export function BedroomRain({
+  motion,
+  intensity,
+  storm = false,
+}: {
+  motion: LifeMotion;
+  intensity: RainIntensity;
+  storm?: boolean;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const motionRef = useRef(motion);
+  const stormRef = useRef(storm);
+  motionRef.current = motion;
+  stormRef.current = storm;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    if (motion === "off" || intensity === "off") {
+      const view = canvas.getContext("2d");
+      view?.clearRect(0, 0, canvas.width, canvas.height);
+      canvas.dataset.lifeFrames = "0";
+      canvas.dataset.lightning = "0";
+      return;
+    }
+
+    const view = canvas.getContext("2d");
+    if (!view) return;
+    let stopped = false;
+    let handle = 0;
+
+    const image = new Image();
+    image.src = "/rooms/rainy-bedroom.jpg";
+    void image.decode().then(() => {
+      if (stopped) return;
+      const mask = buildGlassMask(image);
+      if (!mask) return;
+      const buffer = document.createElement("canvas");
+      buffer.width = IMAGE_W;
+      buffer.height = IMAGE_H;
+      const pen = buffer.getContext("2d");
+      if (!pen) return;
+
+      const level = LEVELS[intensity];
+      const reduced = motion === "reduced";
+      const countScale = reduced ? 0.4 : 1;
+      const drops = seedDrops(Math.round(level.streaks * countScale), Math.round(level.beads * countScale));
+      let flashAge = -1;
+      let bolt: { x: number; y: number }[] | null = null;
+      let nextBolt = performance.now() + 6000 + Math.random() * 8000;
+      let last = performance.now();
+      let frames = 0;
+
+      const resize = () => {
+        const parent = canvas.parentElement;
+        if (!parent) return;
+        const rect = parent.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+        canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+        canvas.style.width = `${rect.width}px`;
+        canvas.style.height = `${rect.height}px`;
+      };
+      resize();
+      const observer = new ResizeObserver(resize);
+      if (canvas.parentElement) observer.observe(canvas.parentElement);
+
+      const tick = (now: number) => {
+        if (stopped) return;
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        frames += 1;
+        canvas.dataset.lifeFrames = String(frames);
+        const pace = level.pace * (motionRef.current === "reduced" ? 0.5 : 1);
+
+        pen.setTransform(1, 0, 0, 1, 0, 0);
+        pen.globalCompositeOperation = "source-over";
+        pen.clearRect(0, 0, IMAGE_W, IMAGE_H);
+        stepDrops(pen, drops, dt, pace);
+
+        let pulse = 0;
+        if (stormRef.current && motionRef.current !== "reduced" && now > nextBolt) {
+          flashAge = 0;
+          bolt = makeBolt();
+          nextBolt = now + 9000 + Math.random() * 12000;
+        }
+        if (flashAge >= 0) {
+          flashAge += dt;
+          if (flashAge < 0.08) pulse = flashAge / 0.08;
+          else if (flashAge < 0.22) pulse = 1 - (flashAge - 0.08) / 0.14;
+          else if (flashAge < 0.34) pulse = (flashAge - 0.22) / 0.12;
+          else if (flashAge < 0.8) pulse = 1 - (flashAge - 0.34) / 0.46;
+          else {
+            flashAge = -1;
+            bolt = null;
+          }
+          if (pulse > 0) drawLightning(pen, pulse, bolt);
+        }
+        pen.globalCompositeOperation = "destination-in";
+        pen.drawImage(mask, 0, 0);
+        canvas.dataset.lightning = pulse > 0.2 ? "1" : "0";
+
+        const dpr = canvas.width / Math.max(1, canvas.clientWidth);
+        const boxW = canvas.width / dpr;
+        const boxH = canvas.height / dpr;
+        const scale = Math.max(boxW / IMAGE_W, boxH / IMAGE_H);
+        const renderedW = IMAGE_W * scale;
+        const renderedH = IMAGE_H * scale;
+        const offsetX = boxW * 0.5 - renderedW * 0.5;
+        const offsetY = boxH * 0.6 - renderedH * 0.6;
+        view.setTransform(dpr, 0, 0, dpr, 0, 0);
+        view.clearRect(0, 0, boxW, boxH);
+        view.drawImage(buffer, offsetX, offsetY, renderedW, renderedH);
+        handle = requestAnimationFrame(tick);
+      };
+      handle = requestAnimationFrame(tick);
+
+      const stop = () => {
+        stopped = true;
+        cancelAnimationFrame(handle);
+        observer.disconnect();
+      };
+      cleanup = stop;
+    }).catch(() => {
+      canvas.dataset.lifeFrames = "0";
+    });
+
+    let cleanup = () => {
+      stopped = true;
+    };
+    return () => {
+      stopped = true;
+      cleanup();
+    };
+  }, [intensity, motion]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      className="pointer-events-none absolute inset-0 z-[1] mix-blend-screen"
+      aria-hidden
+      data-life="rainy-bedroom"
+      data-rain={intensity}
+      data-motion={motion}
+    />
+  );
+}
+
+function seedDrops(streaks: number, beads: number) {
+  const drops: Drop[] = [];
+  for (let i = 0; i < streaks; i += 1) drops.push(makeDrop(false));
+  for (let i = 0; i < beads; i += 1) {
+    const drop = makeDrop(true);
+    drop.y = GLASS_BOTTOM * Math.random();
+    drops.push(drop);
+  }
+  return drops;
+}
+
+function makeDrop(clinging: boolean): Drop {
+  const x = GLASS_LEFT + Math.random() * (GLASS_RIGHT - GLASS_LEFT);
+  return {
+    x,
+    y: Math.random() * GLASS_BOTTOM,
+    speed: clinging ? 70 + Math.random() * 80 : 560 + Math.random() * 620,
+    length: clinging ? 8 + Math.random() * 10 : 12 + Math.random() * 22,
+    width: clinging ? 1.7 : Math.random() > 0.8 ? 1.35 : 0.75,
+    impact: 40 + Math.random() * (GLASS_BOTTOM - 70),
+    clinging,
+  };
+}
+
+function stepDrops(pen: CanvasRenderingContext2D, drops: Drop[], dt: number, pace: number) {
+  for (const drop of drops) {
+    drop.y += drop.speed * dt * pace;
+    drop.x += drop.speed * dt * pace * (drop.clinging ? 0.015 : 0.045);
+    if (!drop.clinging && drop.y > drop.impact && drop.impact < GLASS_BOTTOM - 8) {
+      drop.clinging = true;
+      drop.speed = 70 + Math.random() * 90;
+      drop.length = 8 + Math.random() * 8;
+      drop.width = 1.8;
+    }
+    if (drop.y - drop.length > GLASS_BOTTOM || drop.x > GLASS_RIGHT) {
+      const next = makeDrop(false);
+      drop.x = next.x;
+      drop.y = -Math.random() * 30;
+      drop.speed = next.speed;
+      drop.length = next.length;
+      drop.width = next.width;
+      drop.impact = next.impact;
+      drop.clinging = false;
+    }
+    if (drop.clinging) {
+      pen.strokeStyle = "rgba(214, 228, 242, 0.62)";
+      pen.lineWidth = drop.width;
+      pen.beginPath();
+      pen.moveTo(drop.x, drop.y - drop.length);
+      pen.lineTo(drop.x + 1.4, drop.y);
+      pen.stroke();
+      pen.fillStyle = "rgba(240, 246, 252, 0.95)";
+      pen.beginPath();
+      pen.ellipse(drop.x + 1.4, drop.y, 2.2, 3.3, 0.25, 0, Math.PI * 2);
+      pen.fill();
+    } else {
+      pen.strokeStyle = "rgba(226, 236, 248, 0.78)";
+      pen.lineWidth = drop.width;
+      pen.beginPath();
+      pen.moveTo(drop.x, drop.y - drop.length);
+      pen.lineTo(drop.x + drop.length * 0.08, drop.y);
+      pen.stroke();
+    }
+  }
+}
+
+function drawLightning(pen: CanvasRenderingContext2D, amount: number, bolt: { x: number; y: number }[] | null) {
+  pen.fillStyle = `rgba(186, 210, 255, ${Math.min(0.85, amount) * 0.34})`;
+  pen.fillRect(GLASS_LEFT, 0, GLASS_RIGHT - GLASS_LEFT, GLASS_BOTTOM);
+  if (!bolt) return;
+  pen.strokeStyle = `rgba(244, 248, 255, ${Math.min(1, amount)})`;
+  pen.lineWidth = 2;
+  pen.beginPath();
+  bolt.forEach((point, index) => {
+    if (index === 0) pen.moveTo(point.x, point.y);
+    else pen.lineTo(point.x, point.y);
+  });
+  pen.stroke();
+}
+
+function makeBolt() {
+  const points: { x: number; y: number }[] = [];
+  let x = GLASS_LEFT + (GLASS_RIGHT - GLASS_LEFT) * (0.2 + Math.random() * 0.6);
+  let y = 8;
+  points.push({ x, y });
+  while (y < GLASS_BOTTOM - 20) {
+    y += 22 + Math.random() * 28;
+    x += (Math.random() - 0.5) * 36;
+    x = Math.min(GLASS_RIGHT - 8, Math.max(GLASS_LEFT + 8, x));
+    points.push({ x, y });
+  }
+  return points;
+}
+
+function buildGlassMask(image: HTMLImageElement) {
+  const canvas = document.createElement("canvas");
+  canvas.width = IMAGE_W;
+  canvas.height = IMAGE_H;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) return null;
+  context.drawImage(image, 0, 0, IMAGE_W, IMAGE_H);
+  const frame = context.getImageData(0, 0, IMAGE_W, IMAGE_H);
+  const source = frame.data;
+  const glass = new Uint8Array(IMAGE_W * IMAGE_H);
+  for (let y = 0; y < IMAGE_H; y += 1) {
+    for (let x = 0; x < IMAGE_W; x += 1) {
+      const index = y * IMAGE_W + x;
+      const offset = index * 4;
+      if (isGlass(source[offset], source[offset + 1], source[offset + 2], x, y)) glass[index] = 1;
+    }
+  }
+  for (let y = 1; y < IMAGE_H - 1; y += 1) {
+    for (let x = GLASS_LEFT; x < IMAGE_W - 1; x += 1) {
+      const index = y * IMAGE_W + x;
+      if (glass[index]) continue;
+      const offset = index * 4;
+      const red = source[offset];
+      const green = source[offset + 1];
+      const blue = source[offset + 2];
+      if (green > red + 15 && green > 40) continue;
+      const neighbors = glass[index - 1] + glass[index + 1] + glass[index - IMAGE_W] + glass[index + IMAGE_W];
+      if (neighbors >= 3 && blue > red && blue > 25 && y < GLASS_BOTTOM) glass[index] = 1;
+    }
+  }
+  const masked = context.createImageData(IMAGE_W, IMAGE_H);
+  for (let index = 0; index < glass.length; index += 1) {
+    const offset = index * 4;
+    masked.data[offset] = 255;
+    masked.data[offset + 1] = 255;
+    masked.data[offset + 2] = 255;
+    masked.data[offset + 3] = glass[index] ? 255 : 0;
+  }
+  context.putImageData(masked, 0, 0);
+  return canvas;
+}
+
+function isGlass(red: number, green: number, blue: number, x: number, y: number) {
+  return x > GLASS_LEFT && y < GLASS_BOTTOM && blue > 40 && blue > red + 15 && blue > green + 6 && red < 120 && green < 140 && !(green > red + 20 && green > 50);
+}

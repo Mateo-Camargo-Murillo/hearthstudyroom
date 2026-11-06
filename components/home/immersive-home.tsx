@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { RoomScene } from "@/components/study/room-scene";
+import type { LifeMotion } from "@/components/study/midnight-life";
 
 const links = [
   { href: "/study", label: "Rooms" },
@@ -12,17 +13,19 @@ const links = [
 
 export function ImmersiveHome() {
   const [signedIn, setSignedIn] = useState(false);
+  const [motion, setMotion] = useState<LifeMotion>("on");
 
   useEffect(() => {
     void fetch("/api/me")
       .then((response) => response.json())
       .then((data: { user: unknown }) => setSignedIn(Boolean(data.user)))
       .catch(() => setSignedIn(false));
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) setMotion("reduced");
   }, []);
 
   return (
     <main id="main" className="relative h-dvh overflow-hidden text-[#f6efe4]">
-      <RoomScene roomId="rainy-bedroom" priority />
+      <RoomScene roomId="rainy-bedroom" priority motion={motion} />
       <header className="absolute inset-x-0 top-0 z-20 flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-4 md:px-8">
         <Link href="/" className="font-heading text-2xl drop-shadow-[0_2px_8px_rgba(0,0,0,0.6)]">Hearth</Link>
         <nav className="ml-auto flex flex-wrap items-center justify-end gap-x-4 gap-y-1 text-sm drop-shadow-[0_2px_6px_rgba(0,0,0,0.7)]">

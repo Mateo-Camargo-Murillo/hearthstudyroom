@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { BedroomRain, type RainIntensity } from "@/components/study/bedroom-rain";
 import { MidnightLibraryLife, type LifeMotion } from "@/components/study/midnight-life";
 import { getRoom, type WeatherKind } from "@/lib/rooms";
 
@@ -12,9 +13,22 @@ const COUNTS: Record<WeatherKind, number> = {
   petals: 12,
 };
 
-export function RoomScene({ roomId, priority = false, motion = "on" }: { roomId: string; priority?: boolean; motion?: LifeMotion }) {
+export function RoomScene({
+  roomId,
+  priority = false,
+  motion = "on",
+  rain = "steady",
+  storm = false,
+}: {
+  roomId: string;
+  priority?: boolean;
+  motion?: LifeMotion;
+  rain?: RainIntensity;
+  storm?: boolean;
+}) {
   const room = getRoom(roomId) ?? getRoom("rainy-bedroom")!;
   const livingLibrary = room.id === "midnight-library";
+  const rainyBedroom = room.id === "rainy-bedroom";
   const bits = Array.from({ length: COUNTS[room.weather] }, (_, index) => index);
 
   return (
@@ -27,7 +41,7 @@ export function RoomScene({ roomId, priority = false, motion = "on" }: { roomId:
         sizes="100vw"
         className="object-cover object-[center_60%]"
       />
-      {!livingLibrary && (
+      {!livingLibrary && !rainyBedroom && (
       <div
         className="pointer-events-none absolute overflow-hidden"
         style={room.window}
@@ -62,6 +76,7 @@ export function RoomScene({ roomId, priority = false, motion = "on" }: { roomId:
       <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/45 to-transparent" />
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/55 to-transparent" />
       {livingLibrary && <MidnightLibraryLife motion={motion} />}
+      {rainyBedroom && <BedroomRain motion={motion} intensity={rain} storm={storm} />}
     </div>
   );
 }

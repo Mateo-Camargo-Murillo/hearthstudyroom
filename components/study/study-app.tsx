@@ -72,6 +72,11 @@ type Me = {
 };
 
 type MotionChoice = "on" | "off" | "reduced";
+type RainChoice = "off" | "light" | "steady" | "heavy";
+
+function chooseRain(next: RainChoice) {
+  window.localStorage.setItem("hearth.rain", next);
+}
 
 function chooseMotion(next: MotionChoice) {
   window.localStorage.setItem("hearth.motion", next);
@@ -88,6 +93,7 @@ export function StudyApp() {
   const [deskHidden, setDeskHidden] = useState(false);
   const [timerHidden, setTimerHidden] = useState(false);
   const [motion, setMotion] = useState<MotionChoice>("on");
+  const [rain, setRain] = useState<RainChoice>("steady");
   const [audioState, setAudioState] = useState("none");
   const [panel, setPanel] = useState<"timer" | "sounds" | "tasks" | "rooms" | "music" | "settings" | null>(null);
   const [upgrade, setUpgrade] = useState<string | null>(null);
@@ -160,6 +166,8 @@ export function StudyApp() {
     const stored = window.localStorage.getItem("hearth.motion");
     if (stored === "on" || stored === "off" || stored === "reduced") setMotion(stored);
     else if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) setMotion("reduced");
+    const storedRain = window.localStorage.getItem("hearth.rain");
+    if (storedRain === "off" || storedRain === "light" || storedRain === "steady" || storedRain === "heavy") setRain(storedRain);
   }, []);
 
   useEffect(() => {
@@ -341,6 +349,11 @@ export function StudyApp() {
     setPrefs((current) => ({ ...current, lastRoom: next.id }));
   }
 
+  function setStoredRain(next: RainChoice) {
+    setRain(next);
+    chooseRain(next);
+  }
+
   async function toggleSound(id: SoundId) {
     const sound = getSound(id);
     if (!sound) return;
@@ -368,6 +381,10 @@ export function StudyApp() {
     engine.sync(active, current.masterVolume);
     setAudioState(active.length > 0 ? engine.contextState() : "none");
     setPrefs({ ...current, activeSounds });
+    if (!on) {
+      if (id === "heavy-rain" || id === "thunderstorm") setStoredRain("heavy");
+      else if (id === "rain") setStoredRain(rain === "off" ? "steady" : rain);
+    }
   }
 
   async function addTask() {
@@ -454,7 +471,7 @@ export function StudyApp() {
 
   return (
     <div className="relative h-dvh overflow-hidden text-[#f6efe4]">
-      <RoomScene roomId={room.id} priority motion={motion} />
+      <RoomScene roomId={room.id} priority motion={motion} rain={rain} storm={prefs.activeSounds.includes("thunderstorm")} />
 
       {showDesk && (
         <header className="absolute inset-x-0 top-0 z-20 flex items-center gap-2 px-3 py-3 md:px-5">
@@ -512,6 +529,23 @@ export function StudyApp() {
               {panel === "sounds" && (
                 <div className="space-y-3">
                   <p className="font-heading text-2xl">Weather</p>
+                  <div className="space-y-2 text-sm">
+                    <p id="rain-label">Rain on the bedroom window</p>
+                    <div role="radiogroup" aria-labelledby="rain-label" className="grid grid-cols-4 gap-1 rounded-2xl border border-[#e7c27a]/25 p-1">
+                      {(["off", "light", "steady", "heavy"] as const).map((choice) => (
+                        <button
+                          key={choice}
+                          type="button"
+                          role="radio"
+                          aria-checked={rain === choice}
+                          className={`rounded-xl px-1 py-1.5 text-xs ${rain === choice ? "bg-[#e7c27a] text-[#1a120c]" : "text-[#f6efe4]/80"}`}
+                          onClick={() => setStoredRain(choice)}
+                        >
+                          {choice === "off" ? "Off" : choice === "light" ? "Light" : choice === "steady" ? "Steady" : "Heavy"}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <label className="block text-sm">
                     Master
                     <Slider className="mt-2" min={0} max={100} value={[Math.round(prefs.masterVolume * 100)]} onValueChange={(value) => setPrefs((current) => ({ ...current, masterVolume: (value[0] ?? 0) / 100 }))} aria-label="Master volume" />
