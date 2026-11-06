@@ -4,7 +4,7 @@ import { BedroomRain } from "@/components/study/bedroom-rain";
 import { BedroomSteam } from "@/components/study/bedroom-steam";
 import { MidnightLibraryLife, type LifeMotion } from "@/components/study/midnight-life";
 import { AtmosphereTint, ExteriorWeather, HotDrinkSteam } from "@/components/study/room-atmosphere";
-import type { BedroomPlates } from "@/lib/bedroom-plates";
+import type { RoomPlates } from "@/lib/bedroom-plates";
 import { atmosphereFor, lightFor, type SkyWeather, type TimeOfDay } from "@/lib/atmosphere";
 import { getRoom } from "@/lib/rooms";
 
@@ -21,7 +21,7 @@ export function RoomScene({
   motion?: LifeMotion;
   weather?: SkyWeather;
   time?: TimeOfDay | null;
-  bedroomPlates?: BedroomPlates;
+  bedroomPlates?: RoomPlates;
 }) {
   const room = getRoom(roomId) ?? getRoom("rainy-bedroom")!;
   const livingLibrary = room.id === "midnight-library";
@@ -70,11 +70,11 @@ export function RoomScene({
   );
 }
 
-function bedroomPlatesFor(roomId: string, fallback: string, plates: BedroomPlates | undefined) {
-  if (roomId !== "rainy-bedroom") return [{ time: "night" as const, src: fallback }];
-  const night = plates?.night ?? fallback;
-  const list: { time: TimeOfDay; src: string }[] = [{ time: "night", src: night }];
-  if (plates?.day) list.push({ time: "day", src: plates.day });
-  if (plates?.sunset) list.push({ time: "sunset", src: plates.sunset });
+function bedroomPlatesFor(roomId: string, fallback: string, plates: RoomPlates | undefined) {
+  const native = atmosphereFor(roomId).native;
+  const list: { time: TimeOfDay; src: string }[] = [{ time: native, src: plates?.[native] ?? fallback }];
+  for (const time of ["day", "sunset", "night"] as const) {
+    if (time !== native && plates?.[time]) list.push({ time, src: plates[time] });
+  }
   return list;
 }

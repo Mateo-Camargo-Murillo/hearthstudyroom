@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { StudyApp } from "@/components/study/study-app";
-import { rainyBedroomPlates } from "@/lib/bedroom-plates.server";
+import { loadRoomPlates } from "@/lib/bedroom-plates.server";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 export default function StudyPage() {
   return (
     <main id="main">
-      <StudyApp bedroomPlates={rainyBedroomPlates()} />
+      <StudyApp roomPlates={loadRoomPlates()} />
     </main>
   );
 }

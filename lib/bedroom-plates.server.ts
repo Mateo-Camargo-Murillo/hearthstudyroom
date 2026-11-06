@@ -2,18 +2,24 @@ import "server-only";
 
 import fs from "fs";
 import path from "path";
-import type { BedroomPlates } from "@/lib/bedroom-plates";
+import { atmosphereFor, type TimeOfDay } from "@/lib/atmosphere";
+import type { RoomPlateMap, RoomPlates } from "@/lib/bedroom-plates";
+import { ROOMS } from "@/lib/rooms";
 
-const FILES = {
-  day: "rainy-bedroom-day.jpg",
-  sunset: "rainy-bedroom-sunset.jpg",
-} as const;
+const TIMES = ["day", "sunset", "night"] as const satisfies readonly TimeOfDay[];
 
-export function rainyBedroomPlates(): BedroomPlates {
+export function loadRoomPlates(): RoomPlateMap {
   const dir = path.join(process.cwd(), "public", "rooms");
-  const plates: BedroomPlates = { night: "/rooms/rainy-bedroom.jpg" };
-  for (const time of ["day", "sunset"] as const) {
-    if (fs.existsSync(path.join(dir, FILES[time]))) plates[time] = `/rooms/${FILES[time]}`;
+  const map: RoomPlateMap = {};
+  for (const room of ROOMS) {
+    const native = atmosphereFor(room.id).native;
+    const plates: RoomPlates = { [native]: room.image };
+    for (const time of TIMES) {
+      if (time === native) continue;
+      const file = `${room.id}-${time}.jpg`;
+      if (fs.existsSync(path.join(dir, file))) plates[time] = `/rooms/${file}`;
+    }
+    map[room.id] = plates;
   }
-  return plates;
+  return map;
 }

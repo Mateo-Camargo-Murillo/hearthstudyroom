@@ -1,4 +1,5 @@
 import type { TimeOfDay } from "@/lib/atmosphere";
 
-/** Night is always the current painting. Day and sunset are optional matching plates. */
-export type BedroomPlates = Partial<Record<TimeOfDay, string>>;
+/** One painting per time of day. The room's original file is its native time. */
+export type RoomPlates = Partial<Record<TimeOfDay, string>>;
+export type RoomPlateMap = Record<string, RoomPlates>;

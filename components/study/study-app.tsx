@@ -65,7 +65,7 @@ import {
 } from "@/lib/timer";
 import { DEFAULT_PREFERENCES, type Entitlement, type Preferences, type StudySession, type Task, type Viewer } from "@/lib/types";
 import { RoomScene } from "@/components/study/room-scene";
-import type { BedroomPlates } from "@/lib/bedroom-plates";
+import type { RoomPlateMap } from "@/lib/bedroom-plates";
 import { atmosphereFor, type SkyWeather, type TimeOfDay } from "@/lib/atmosphere";
 
 type Me = {
@@ -89,7 +89,7 @@ function chooseMotion(next: MotionChoice) {
   window.localStorage.setItem("hearth.motion", next);
 }
 
-export function StudyApp({ bedroomPlates }: { bedroomPlates?: BedroomPlates }) {
+export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
   const [me, setMe] = useState<Me | null>(null);
   const [prefs, setPrefs] = useState<Preferences>(DEFAULT_PREFERENCES);
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -552,7 +552,7 @@ export function StudyApp({ bedroomPlates }: { bedroomPlates?: BedroomPlates }) {
         motion={motion}
         weather={weather}
         time={timeOfDay}
-        bedroomPlates={bedroomPlates}
+        bedroomPlates={roomPlates?.[room.id]}
       />
 
       {showDesk && (
