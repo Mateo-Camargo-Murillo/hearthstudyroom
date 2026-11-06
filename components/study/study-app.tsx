@@ -4,21 +4,27 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import Image from "next/image";
 import Link from "next/link";
 import {
+  BarChart3,
   Check,
   CloudRain,
   Expand,
-  Eye,
+  Focus,
+  LayoutGrid,
   ListTodo,
   Lock,
   Moon,
-  X,
+  Music2,
   Pause,
   Play,
   RotateCcw,
+  Settings,
   Star,
   Sun,
   Timer,
+  UserRound,
   Volume2,
+  VolumeX,
+  X,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
@@ -28,7 +34,9 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, Di
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { getSoundEngine } from "@/lib/audio/engine";
+import { MUSIC_CATEGORIES, TRACKS } from "@/lib/music";
 import { loadGuest, loadTimerSnapshot, saveGuest, saveTimerSnapshot, type GuestState } from "@/lib/guest-store";
 import { timerConfigFor } from "@/lib/preferences";
 import { PLANS } from "@/lib/pricing";
@@ -39,11 +47,17 @@ import {
   completePhase,
   defaultTimer,
   formatClock,
+  modeLabel,
+  normalizeTimer,
   pauseTimer,
   phaseDurationMs,
   phaseLabel,
+  readClock,
+  readElapsed,
   readRemaining,
   resetTimer,
+  setCustomMinutes,
+  setTimerMode,
   startTimer,
   type TimerSnapshot,
 } from "@/lib/timer";
@@ -66,7 +80,10 @@ export function StudyApp() {
   const [error, setError] = useState<string | null>(null);
   const [focusMode, setFocusMode] = useState(false);
   const [deskHidden, setDeskHidden] = useState(false);
-  const [panel, setPanel] = useState<"timer" | "sounds" | "tasks" | "rooms" | null>(null);
+  const [timerHidden, setTimerHidden] = useState(false);
+  const [motionOff, setMotionOff] = useState(false);
+  const [audioState, setAudioState] = useState("none");
+  const [panel, setPanel] = useState<"timer" | "sounds" | "tasks" | "rooms" | "music" | "settings" | null>(null);
   const [upgrade, setUpgrade] = useState<string | null>(null);
   const [intervalChoice, setIntervalChoice] = useState<"month" | "year">("year");
   const [now, setNow] = useState(() => Date.now());
@@ -117,11 +134,8 @@ export function StudyApp() {
       setTasks(nextTasks);
       setGuestSessions(sessions);
       const config = timerConfigFor(preferences, next.entitlement.premium);
-      const stored = loadTimerSnapshot<TimerSnapshot>();
-      const fresh = defaultTimer(config);
-      const base = stored
-        ? { ...fresh, phase: stored.phase, running: stored.running, endsAt: stored.endsAt, remainingMs: stored.remainingMs, cycleFocuses: stored.cycleFocuses }
-        : fresh;
+      const stored = loadTimerSnapshot<Partial<TimerSnapshot>>();
+      const base = normalizeTimer(stored, config);
       const reconciled = reconcile(base, Date.now());
       setTimer(reconciled.state);
       if (reconciled.finished) await recordSession(next.user, reconciled.finished, preferences.lastRoom);
@@ -135,6 +149,17 @@ export function StudyApp() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    const stored = window.localStorage.getItem("hearth.motion");
+    if (stored === "off") setMotionOff(true);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("motion-off", motionOff);
+    if (motionOff) window.localStorage.setItem("hearth.motion", "off");
+    else if (window.localStorage.getItem("hearth.motion") === "off") window.localStorage.removeItem("hearth.motion");
+  }, [motionOff]);
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 250);
@@ -151,7 +176,7 @@ export function StudyApp() {
   useEffect(() => {
     if (!ready) return;
     const current = timerRef.current;
-    if (!current.running || current.endsAt == null || current.endsAt > Date.now()) return;
+    if (current.mode === "stopwatch" || !current.running || current.endsAt == null || current.endsAt > Date.now()) return;
     if (handledEnd.current === current.endsAt) return;
     handledEnd.current = current.endsAt;
     const result = completePhase(current, Date.now(), { autoStart: current.autoSwitch && document.visibilityState === "visible" });
@@ -214,7 +239,8 @@ export function StudyApp() {
     }
     void engine.resume().then(() => {
       engine.sync(active, prefs.masterVolume);
-    }).catch(() => undefined);
+      setAudioState(engine.contextState());
+    }).catch(() => setAudioState("blocked"));
   }, [prefs.activeSounds, prefs.soundVolumes, prefs.masterVolume, premium, ready]);
 
   useEffect(() => {
@@ -235,8 +261,10 @@ export function StudyApp() {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const remaining = readRemaining(timer, now);
-  const progress = 1 - remaining / Math.max(1, phaseDurationMs(timer));
+  const remaining = readClock(timer, now);
+  const progress = timer.mode === "stopwatch"
+    ? (readElapsed(timer, now) % (25 * 60 * 1000)) / (25 * 60 * 1000)
+    : 1 - readRemaining(timer, now) / Math.max(1, phaseDurationMs(timer));
   const todayMinutes = useMemo(() => {
     const start = new Date();
     start.setHours(0, 0, 0, 0);
@@ -258,8 +286,9 @@ export function StudyApp() {
 
   function onReset() {
     const current = timerRef.current;
-    const elapsed = phaseDurationMs(current) - readRemaining(current, Date.now());
-    if (current.phase === "focus" && elapsed > 15_000) {
+    const stamp = Date.now();
+    const elapsed = current.mode === "stopwatch" ? readElapsed(current, stamp) : phaseDurationMs(current) - readRemaining(current, stamp);
+    if ((current.mode === "stopwatch" || current.phase === "focus") && elapsed > 15_000) {
       void finishPhase(
         {
           phase: "focus",
@@ -282,7 +311,7 @@ export function StudyApp() {
       id: crypto.randomUUID(),
       roomId,
       phase: finished.phase,
-      plannedSeconds: Math.round(phaseDurationMs({ ...timerRef.current, phase: finished.phase }) / 1000),
+      plannedSeconds: Math.max(1, Math.round(Math.max(finished.elapsedMs, phaseDurationMs({ ...timerRef.current, phase: finished.phase })) / 1000)),
       elapsedSeconds: Math.round(finished.elapsedMs / 1000),
       startedAt: new Date(finished.startedAt).toISOString(),
       endedAt: new Date(finished.endedAt).toISOString(),
@@ -307,20 +336,33 @@ export function StudyApp() {
     setPrefs((current) => ({ ...current, lastRoom: next.id }));
   }
 
-  function toggleSound(id: SoundId) {
+  async function toggleSound(id: SoundId) {
     const sound = getSound(id);
     if (!sound) return;
     if (sound.premium && !premium) {
       setUpgrade("the sound mixer");
       return;
     }
-    setPrefs((current) => {
-      const on = current.activeSounds.includes(id);
-      if (!premium) return { ...current, activeSounds: on ? [] : [id] };
-      const activeSounds = on ? current.activeSounds.filter((item) => item !== id) : [...current.activeSounds, id].slice(-6);
-      return { ...current, activeSounds };
-    });
-    void getSoundEngine().resume();
+    const engine = getSoundEngine();
+    try {
+      await engine.resume();
+    } catch {
+      setAudioState("blocked");
+      toast("The browser blocked the sound. Press play again.");
+      return;
+    }
+    const current = prefsRef.current;
+    const on = current.activeSounds.includes(id);
+    const activeSounds = !premium
+      ? on ? [] : [id]
+      : on ? current.activeSounds.filter((item) => item !== id) : [...current.activeSounds, id].slice(-6);
+    const active = activeSounds
+      .map((soundId) => getSound(soundId))
+      .filter((item): item is NonNullable<typeof item> => Boolean(item))
+      .map((item) => ({ id: item.id, volume: current.soundVolumes[item.id] ?? 0.4 }));
+    engine.sync(active, current.masterVolume);
+    setAudioState(active.length > 0 ? engine.contextState() : "none");
+    setPrefs({ ...current, activeSounds });
   }
 
   async function addTask() {
@@ -380,6 +422,13 @@ export function StudyApp() {
     window.location.href = payload.url;
   }
 
+  function enterFocus() {
+    setFocusMode(true);
+    setDeskHidden(false);
+    setPanel(null);
+    setTimerHidden(false);
+  }
+
   const upgradeRoom = ROOMS.find((item) => item.name === upgrade);
   const showDesk = !focusMode && !deskHidden;
 
@@ -407,7 +456,7 @@ export function StudyApp() {
           <Link href="/" className="font-heading text-xl drop-shadow-[0_2px_8px_rgba(0,0,0,0.7)]">Hearth</Link>
           <span className="truncate text-sm text-[#f6efe4]/80 drop-shadow">{room.name}</span>
           <div className="ml-auto flex items-center gap-1">
-            <button className="desk-chip" onClick={() => setFocusMode(true)}>Focus</button>
+            <button className="desk-chip" onClick={enterFocus}>Focus</button>
             <button className="desk-chip px-2" onClick={() => void toggleFullscreen()} aria-label="Full screen"><Expand className="size-4" /></button>
             <ThemeButton />
             <Link className="desk-chip" href={user ? "/account" : "/login"}>{user ? "Account" : "Login"}</Link>
@@ -415,35 +464,44 @@ export function StudyApp() {
         </header>
       )}
 
-      {focusMode && !deskHidden && (
-        <button className="absolute inset-0 z-10 grid place-items-center" onClick={toggleTimer} aria-label={timer.running ? "Pause timer" : "Start timer"}>
-          <TimerFace remaining={remaining} progress={progress} phase={phaseLabel(timer.phase)} large />
-        </button>
+      {focusMode && !deskHidden && !timerHidden && (
+        <div className="absolute bottom-4 left-4 z-30">
+          <TimerPlaque remaining={remaining} progress={progress} label={modeLabel(timer)} running={timer.running} onToggle={toggleTimer} onReset={onReset} onOpen={() => undefined} compact />
+        </div>
       )}
 
       {showDesk && (
         <div className="absolute inset-x-0 bottom-0 z-20 flex flex-col items-stretch gap-2 p-3 md:items-end md:p-5">
           {panel && (
-            <section className="plaque max-h-[min(48dvh,480px)] w-full overflow-auto rounded-3xl p-3 md:w-[380px]" aria-label="Study tools">
+            <section className="plaque max-h-[min(52dvh,520px)] w-full overflow-auto rounded-3xl p-4 md:w-[420px]" aria-label="Study tools">
               {panel === "timer" && (
                 <div className="space-y-3">
                   <p className="font-heading text-2xl">The clock</p>
-                  <label className="flex items-center justify-between gap-3 text-sm">
-                    <span>Move to the next phase on its own</span>
-                    <Switch checked={prefs.timerAutoSwitch} onCheckedChange={(checked) => setPrefs((current) => ({ ...current, timerAutoSwitch: checked }))} />
-                  </label>
-                  <label className="flex items-center justify-between gap-3 text-sm">
-                    <span>Tell me when a phase ends</span>
-                    <Switch
-                      checked={prefs.notificationsEnabled}
-                      onCheckedChange={(checked) => {
-                        if (checked && "Notification" in window) void Notification.requestPermission();
-                        setPrefs((current) => ({ ...current, notificationsEnabled: checked }));
-                      }}
-                    />
-                  </label>
-                  <TimerExtras premium={premium} prefs={prefs} setPrefs={setPrefs} onLocked={() => setUpgrade("custom timers")} />
-                  <p className="text-xs text-[#f6efe4]/70">Space starts and pauses. The clock keeps the end time, so a hidden tab does not stretch the minute.</p>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(["pomodoro", "stopwatch", "custom"] as const).map((mode) => (
+                      <button key={mode} className={`rounded-full px-2 py-2 text-sm ${timer.mode === mode ? "bg-[#e7c27a] text-[#2a160c]" : "desk-chip"}`} onClick={() => setTimer((current) => setTimerMode(current, mode))}>
+                        {mode === "pomodoro" ? "Pomodoro" : mode === "stopwatch" ? "Stopwatch" : "Custom"}
+                      </button>
+                    ))}
+                  </div>
+                  {timer.mode === "pomodoro" && (
+                    <>
+                      <p className="text-sm text-[#f6efe4]/75">Focus {timer.focusMinutes} min · short break {timer.shortBreakMinutes} min · long break {timer.longBreakMinutes} min.</p>
+                      <label className="flex items-center justify-between gap-3 text-sm">
+                        <span>Move to the next phase on its own</span>
+                        <Switch checked={prefs.timerAutoSwitch} onCheckedChange={(checked) => setPrefs((current) => ({ ...current, timerAutoSwitch: checked }))} />
+                      </label>
+                      <TimerExtras premium={premium} prefs={prefs} setPrefs={setPrefs} onLocked={() => setUpgrade("custom timers")} />
+                    </>
+                  )}
+                  {timer.mode === "stopwatch" && <p className="text-sm text-[#f6efe4]/75">Counts up only while it is running. Paused time is not saved as study.</p>}
+                  {timer.mode === "custom" && (
+                    <label className="block text-sm" htmlFor="custom-minutes">
+                      Minutes for this sitting
+                      <Input id="custom-minutes" name="customMinutes" className="mt-1 h-10 border-[#6b5344] bg-[#2a1d14] text-[#f6efe4]" type="number" min={1} max={180} value={timer.customMinutes} onChange={(event) => setTimer((current) => setCustomMinutes(current, Number(event.target.value)))} />
+                    </label>
+                  )}
+                  <p className="text-xs text-[#f6efe4]/70">Space starts and pauses. A hidden tab does not stretch the minute, and changing rooms leaves the clock alone.</p>
                 </div>
               )}
               {panel === "sounds" && (
@@ -479,7 +537,15 @@ export function StudyApp() {
                     );
                   })}
                   {!premium && <button className="desk-chip w-full" onClick={() => setUpgrade("the sound mixer")}>Mix more than one sound</button>}
-                  <p className="flex items-center gap-1 text-xs text-[#f6efe4]/65"><Volume2 className="size-3" /> Made in the browser. Nothing plays until you press play.</p>
+                  <div className="flex items-center justify-between gap-2 text-xs text-[#f6efe4]/65">
+                    <p className="flex items-center gap-1"><Volume2 className="size-3" /> Room tone, made in the browser. Nothing plays until you press play.</p>
+                    <button className="desk-chip h-8 px-2" onClick={() => setPrefs((current) => ({ ...current, masterVolume: current.masterVolume > 0.01 ? 0 : 0.7 }))} aria-label={prefs.masterVolume > 0.01 ? "Mute ambience" : "Unmute ambience"}>
+                      {prefs.masterVolume > 0.01 ? <Volume2 className="size-3.5" /> : <VolumeX className="size-3.5" />}
+                    </button>
+                  </div>
+                  <p className="text-xs text-[#f6efe4]/65" data-audio-state={audioState}>
+                    {audioState === "running" ? "Sound is on." : audioState === "blocked" || audioState === "suspended" ? "The browser is holding the sound. Press play again." : "Sound is off."}
+                  </p>
                 </div>
               )}
               {panel === "tasks" && (
@@ -500,6 +566,42 @@ export function StudyApp() {
                       </li>
                     ))}
                   </ul>
+                </div>
+              )}
+              {panel === "music" && (
+                <div className="space-y-3">
+                  <p className="font-heading text-2xl">Music</p>
+                  <div className="space-y-2 text-sm text-[#f6efe4]/75">
+                    <p>No music is in the room yet. Weather still plays rain, fire, and the café. Nothing here will pretend to be a song.</p>
+                    {TRACKS.length > 0 && <p>{TRACKS.length} tracks are ready.</p>}
+                    <p>The shelves waiting for a licensed library:</p>
+                    <ul className="list-disc space-y-1 pl-4">
+                      {MUSIC_CATEGORIES.map((category) => <li key={category}>{category}</li>)}
+                    </ul>
+                  </div>
+                </div>
+              )}
+              {panel === "settings" && (
+                <div className="space-y-3">
+                  <p className="font-heading text-2xl">Settings</p>
+                  <label className="flex items-center justify-between gap-3 text-sm">
+                    <span>Tell me when a phase ends</span>
+                    <Switch
+                      checked={prefs.notificationsEnabled}
+                      onCheckedChange={(checked) => {
+                        if (checked && "Notification" in window) void Notification.requestPermission();
+                        setPrefs((current) => ({ ...current, notificationsEnabled: checked }));
+                      }}
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-3 text-sm">
+                    <span>Reduce animation</span>
+                    <Switch checked={motionOff} onCheckedChange={setMotionOff} />
+                  </label>
+                  <div className="flex items-center justify-between gap-3 text-sm">
+                    <span>Colour theme</span>
+                    <ThemeButton />
+                  </div>
                 </div>
               )}
               {panel === "rooms" && (
@@ -539,31 +641,43 @@ export function StudyApp() {
             </section>
           )}
 
-          <div className="flex items-end justify-between gap-2">
-            <div className="plaque rounded-3xl px-4 py-3">
-              <p className="text-[10px] tracking-[0.18em] uppercase text-[#f6efe4]/70">{phaseLabel(timer.phase)}</p>
-              <p className="font-heading text-4xl leading-none md:text-5xl">{formatClock(remaining)}</p>
-              <div className="mt-3 flex gap-2">
-                <Button className="h-9" onClick={toggleTimer}>{timer.running ? <Pause /> : <Play />}{timer.running ? "Pause" : "Start"}</Button>
-                <button className="desk-chip" onClick={onReset}><RotateCcw className="size-4" />Reset</button>
-              </div>
-              {!user && <p className="mt-2 text-xs text-[#f6efe4]/70">Today · {todayMinutes} min on this browser</p>}
-            </div>
-            <div className="plaque flex flex-col gap-1 rounded-full p-1">
-              <DockButton label="Timer settings" pressed={panel === "timer"} onClick={() => setPanel((current) => current === "timer" ? null : "timer")}><Timer className="size-4" /></DockButton>
-              <DockButton label="Sounds" pressed={panel === "sounds"} onClick={() => setPanel((current) => current === "sounds" ? null : "sounds")}><CloudRain className="size-4" /></DockButton>
-              <DockButton label="Tasks" pressed={panel === "tasks"} onClick={() => setPanel((current) => current === "tasks" ? null : "tasks")}><ListTodo className="size-4" /></DockButton>
-              <DockButton label="Rooms" pressed={panel === "rooms"} onClick={() => setPanel((current) => current === "rooms" ? null : "rooms")}><Eye className="size-4" /></DockButton>
-              <DockButton label="Hide controls" pressed={false} onClick={() => { setDeskHidden(true); setPanel(null); }}><span className="text-[10px] font-medium">Hide</span></DockButton>
-            </div>
+          <div className="flex flex-col items-stretch gap-2 md:items-end">
+            <nav className="plaque flex max-w-full gap-1 overflow-x-auto rounded-3xl p-1.5" aria-label="Study controls">
+              <DockButton label="Study timer" short="Timer" pressed={panel === "timer"} onClick={() => setPanel((current) => current === "timer" ? null : "timer")}><Timer className="size-5" /></DockButton>
+              <DockButton label="Music" short="Music" pressed={panel === "music"} onClick={() => setPanel((current) => current === "music" ? null : "music")}><Music2 className="size-5" /></DockButton>
+              <DockButton label="Weather and ambience" short="Weather" pressed={panel === "sounds"} onClick={() => setPanel((current) => current === "sounds" ? null : "sounds")}><CloudRain className="size-5" /></DockButton>
+              <DockButton label="Tasks" short="Tasks" pressed={panel === "tasks"} onClick={() => setPanel((current) => current === "tasks" ? null : "tasks")}><ListTodo className="size-5" /></DockButton>
+              <DockButton label="Study rooms" short="Rooms" pressed={panel === "rooms"} onClick={() => setPanel((current) => current === "rooms" ? null : "rooms")}><LayoutGrid className="size-5" /></DockButton>
+              <DockButton label="Study statistics" short="Stats" pressed={false} href="/dashboard"><BarChart3 className="size-5" /></DockButton>
+              <DockButton label="Settings" short="Settings" pressed={panel === "settings"} onClick={() => setPanel((current) => current === "settings" ? null : "settings")}><Settings className="size-5" /></DockButton>
+              <DockButton label={user ? "Account" : "Login"} short={user ? "Account" : "Login"} pressed={false} href={user ? "/account" : "/login"}><UserRound className="size-5" /></DockButton>
+              <DockButton label="Focus mode" short="Focus" pressed={false} onClick={enterFocus}><Focus className="size-5" /></DockButton>
+            </nav>
+            <TimerPlaque
+              remaining={remaining}
+              progress={progress}
+              label={modeLabel(timer)}
+              running={timer.running}
+              note={!user ? `Today · ${todayMinutes} min on this browser` : undefined}
+              onToggle={toggleTimer}
+              onReset={onReset}
+              onOpen={() => setPanel("timer")}
+            />
           </div>
         </div>
       )}
 
       {!showDesk && (
-        <button className="plaque absolute right-4 bottom-4 z-30 rounded-full px-4 py-2 text-sm" onClick={() => { setDeskHidden(false); setFocusMode(false); }}>
-          Show the desk
-        </button>
+        <div className="absolute right-4 bottom-4 z-30 flex gap-2">
+          {focusMode && (
+            <button className="plaque rounded-full px-4 py-2 text-sm" onClick={() => setTimerHidden((value) => !value)}>
+              {timerHidden ? "Show timer" : "Hide timer"}
+            </button>
+          )}
+          <button className="plaque rounded-full px-4 py-2 text-sm" onClick={() => { setDeskHidden(false); setFocusMode(false); setTimerHidden(false); }}>
+            {focusMode ? "Exit focus" : "Show the desk"}
+          </button>
+        </div>
       )}
 
       <Dialog open={upgrade != null} onOpenChange={(open) => !open && setUpgrade(null)}>
@@ -605,16 +719,57 @@ function withResolvedRooms(preferences: Preferences) {
   };
 }
 
-function DockButton({ label, pressed, onClick, children }: { label: string; pressed: boolean; onClick: () => void; children: ReactNode }) {
+function DockButton({ label, short, pressed, onClick, href, children }: { label: string; short: string; pressed: boolean; onClick?: () => void; href?: string; children: ReactNode }) {
+  const className = `flex h-14 min-w-16 flex-col items-center justify-center gap-1 rounded-2xl px-2 text-[10px] leading-none transition-colors ${pressed ? "bg-[#e7c27a] text-[#2a160c]" : "text-[#f6efe4] hover:bg-white/10"}`;
+  const control = href ? (
+    <Link href={href} className={className} aria-label={label}>{children}<span>{short}</span></Link>
+  ) : (
+    <button type="button" className={className} aria-label={label} aria-pressed={pressed} onClick={onClick}>{children}<span>{short}</span></button>
+  );
   return (
-    <button className={`grid h-10 min-w-10 place-items-center rounded-full px-2 ${pressed ? "bg-[#e7c27a] text-[#2a160c]" : "text-[#f6efe4] hover:bg-white/10"}`} aria-label={label} aria-pressed={pressed} onClick={onClick}>
-      {children}
-    </button>
+    <Tooltip>
+      <TooltipTrigger asChild>{control}</TooltipTrigger>
+      <TooltipContent side="top">{label}</TooltipContent>
+    </Tooltip>
   );
 }
 
-function TimerFace({ remaining, progress, phase, large = false }: { remaining: number; progress: number; phase: string; large?: boolean }) {
-  const size = large ? 280 : 180;
+function TimerPlaque({
+  remaining,
+  progress,
+  label,
+  running,
+  note,
+  onToggle,
+  onReset,
+  onOpen,
+  compact = false,
+}: {
+  remaining: number;
+  progress: number;
+  label: string;
+  running: boolean;
+  note?: string;
+  onToggle: () => void;
+  onReset: () => void;
+  onOpen: () => void;
+  compact?: boolean;
+}) {
+  return (
+    <div className="plaque flex items-center gap-2 rounded-3xl px-2 py-2">
+      <button type="button" className="text-[#e7c27a]" onClick={onOpen} aria-label="Open timer settings">
+        <TimerFace remaining={remaining} progress={progress} phase={label} size={compact ? 96 : 128} />
+      </button>
+      <div className="grid gap-2 pr-2">
+        <Button className="h-10" onClick={onToggle}>{running ? <Pause /> : <Play />}{running ? "Pause" : "Start"}</Button>
+        <button className="desk-chip" onClick={onReset}><RotateCcw className="size-4" />Reset</button>
+        {note && <p className="max-w-36 text-xs text-[#f6efe4]/70">{note}</p>}
+      </div>
+    </div>
+  );
+}
+
+function TimerFace({ remaining, progress, phase, size = 128 }: { remaining: number; progress: number; phase: string; size?: number }) {
   const radius = 46;
   const circ = 2 * Math.PI * radius;
   return (
@@ -625,7 +780,7 @@ function TimerFace({ remaining, progress, phase, large = false }: { remaining: n
       </svg>
       <div className="text-center">
         <p className="text-xs tracking-[0.16em] uppercase opacity-70">{phase}</p>
-        <p className={`font-heading ${large ? "text-7xl" : "text-5xl"}`}>{formatClock(remaining)}</p>
+        <p className={`font-heading ${size > 140 ? "text-5xl" : "text-2xl"}`}>{formatClock(remaining)}</p>
       </div>
     </div>
   );

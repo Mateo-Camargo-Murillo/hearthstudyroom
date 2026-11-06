@@ -262,6 +262,11 @@
   color: #f6efe4;
 }
 .desk-chip:hover { background: rgb(58 40 28 / 88%); }
+.motion-off .weather-bit,
+.motion-off .steam,
+.motion-off .lamp-wash {
+  animation: none !important;
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

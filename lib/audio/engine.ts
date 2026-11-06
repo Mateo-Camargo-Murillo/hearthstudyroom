@@ -1,12 +1,22 @@
 import type { SoundId } from "@/lib/sounds";
 
 type Stop = () => void;
+type Layer = { stop: Stop; gain: GainNode };
+
+export function layerLoudness(master: number, sound: number, id: SoundId) {
+  const capped = (value: number) => Math.min(1, Math.max(0, value));
+  return capped(master) * capped(sound) * levelFor(id);
+}
 
 export class SoundEngine {
   private context: AudioContext | null = null;
   private master: GainNode | null = null;
-  private layers = new Map<string, Stop>();
+  private layers = new Map<string, Layer>();
   private noiseCache = new Map<string, AudioBuffer>();
+
+  contextState() {
+    return this.context?.state ?? "none";
+  }
 
   async resume() {
     const context = this.ensure();
@@ -23,26 +33,35 @@ export class SoundEngine {
     const context = this.ensure();
     this.setMaster(master);
     const wanted = new Set(active.map((sound) => sound.id));
-    for (const [id, stop] of this.layers) {
+    for (const [id, layer] of this.layers) {
       if (!wanted.has(id as SoundId)) {
-        stop();
+        layer.stop();
         this.layers.delete(id);
       }
     }
     for (const sound of active) {
       if (sound.volume <= 0.001) {
-        this.layers.get(sound.id)?.();
+        this.layers.get(sound.id)?.stop();
         this.layers.delete(sound.id);
         continue;
       }
-      if (!this.layers.has(sound.id)) {
-        this.layers.set(sound.id, startLayer(context, this.master!, sound.id, this.buffer(context, sound.id)));
+      const loudness = layerLoudness(1, sound.volume, sound.id);
+      const existing = this.layers.get(sound.id);
+      if (existing) {
+        aim(context, existing.gain, loudness);
+        continue;
       }
+      const gain = context.createGain();
+      gain.gain.value = 0.0001;
+      gain.connect(this.master!);
+      aim(context, gain, loudness);
+      const stop = startLayer(context, gain, sound.id, this.buffer(context, sound.id));
+      this.layers.set(sound.id, { stop, gain });
     }
   }
 
   stop() {
-    for (const stop of this.layers.values()) stop();
+    for (const layer of this.layers.values()) layer.stop();
     this.layers.clear();
   }
 
@@ -94,12 +113,12 @@ export class SoundEngine {
   }
 }
 
-function startLayer(context: AudioContext, destination: AudioNode, id: SoundId, buffer: AudioBuffer): Stop {
-  const gain = context.createGain();
-  gain.gain.value = 0.0001;
-  gain.connect(destination);
-  const now = context.currentTime;
-  gain.gain.exponentialRampToValueAtTime(levelFor(id), now + 0.35);
+function aim(context: AudioContext, gain: GainNode, value: number) {
+  const next = Math.min(1, Math.max(0, value));
+  gain.gain.setTargetAtTime(next, context.currentTime, 0.06);
+}
+
+function startLayer(context: AudioContext, destination: GainNode, id: SoundId, buffer: AudioBuffer): Stop {
   const stops: Stop[] = [];
   const loop = (type: BiquadFilterType, frequency: number, q: number, amount: number) => {
     const source = context.createBufferSource();
@@ -113,7 +132,7 @@ function startLayer(context: AudioContext, destination: AudioNode, id: SoundId, 
     layer.gain.value = amount;
     source.connect(filter);
     filter.connect(layer);
-    layer.connect(gain);
+    layer.connect(destination);
     source.start();
     stops.push(() => source.stop());
   };
@@ -132,13 +151,13 @@ function startLayer(context: AudioContext, destination: AudioNode, id: SoundId, 
   let timer = 0;
   const burst = () => {
     if (cancelled) return;
-    if (id === "rain" || id === "heavy-rain" || id === "thunderstorm") droplet(context, gain, buffer);
-    if (id === "fireplace") crackle(context, gain, buffer);
-    if (id === "cafe" && Math.random() > 0.72) clink(context, gain);
-    if (id === "thunderstorm" && Math.random() > 0.86) thunder(context, gain);
-    if (id === "forest" && Math.random() > 0.55) bird(context, gain);
-    if (id === "keyboard") click(context, gain, buffer);
-    if (id === "ocean") swell(context, gain);
+    if (id === "rain" || id === "heavy-rain" || id === "thunderstorm") droplet(context, destination, buffer);
+    if (id === "fireplace") crackle(context, destination, buffer);
+    if (id === "cafe" && Math.random() > 0.72) clink(context, destination);
+    if (id === "thunderstorm" && Math.random() > 0.86) thunder(context, destination);
+    if (id === "forest" && Math.random() > 0.55) bird(context, destination);
+    if (id === "keyboard") click(context, destination, buffer);
+    if (id === "ocean") swell(context, destination);
     const wait = id === "keyboard" ? 90 + Math.random() * 280 : id === "heavy-rain" ? 40 + Math.random() * 90 : 120 + Math.random() * 260;
     timer = window.setTimeout(burst, wait);
   };
@@ -148,9 +167,8 @@ function startLayer(context: AudioContext, destination: AudioNode, id: SoundId, 
     cancelled = true;
     window.clearTimeout(timer);
     const time = context.currentTime;
-    gain.gain.cancelScheduledValues(time);
-    gain.gain.setValueAtTime(Math.max(gain.gain.value, 0.0001), time);
-    gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.25);
+    destination.gain.cancelScheduledValues(time);
+    destination.gain.setTargetAtTime(0, time, 0.05);
     for (const stop of stops) {
       try {
         stop();
@@ -158,15 +176,16 @@ function startLayer(context: AudioContext, destination: AudioNode, id: SoundId, 
         // The source may already have stopped.
       }
     }
-    window.setTimeout(() => gain.disconnect(), 400);
+    window.setTimeout(() => destination.disconnect(), 400);
   };
 }
 
 function levelFor(id: SoundId) {
-  if (id === "white-noise" || id === "brown-noise") return 0.22;
-  if (id === "keyboard") return 0.45;
-  if (id === "cafe") return 0.35;
-  return 0.5;
+  if (id === "white-noise" || id === "brown-noise") return 0.28;
+  if (id === "keyboard") return 0.55;
+  if (id === "cafe") return 0.55;
+  if (id === "rain" || id === "heavy-rain") return 0.85;
+  return 0.6;
 }
 
 function droplet(context: AudioContext, destination: AudioNode, buffer: AudioBuffer) {

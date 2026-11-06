@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { completePhase, defaultTimer, formatClock, pauseTimer, readRemaining, startTimer } from "@/lib/timer";
+import { completePhase, defaultTimer, formatClock, pauseTimer, readElapsed, readRemaining, setCustomMinutes, setTimerMode, startTimer } from "@/lib/timer";
 
 describe("timer", () => {
   it("counts down from the end timestamp instead of a tick count", () => {
@@ -27,6 +27,27 @@ describe("timer", () => {
     expect(done.next.phase).toBe("short_break");
     expect(done.next.running).toBe(true);
     expect(formatClock(readRemaining(done.next, now + 25 * 60 * 1000))).toBe("5:00");
+  });
+
+  it("counts a stopwatch upward and ignores time spent paused", () => {
+    const now = 20_000;
+    const running = startTimer(setTimerMode(defaultTimer(), "stopwatch"), now);
+    expect(readElapsed(running, now + 90_000)).toBe(90_000);
+    const paused = pauseTimer(running, now + 90_000);
+    expect(readElapsed(paused, now + 10 * 60 * 1000)).toBe(90_000);
+    const again = startTimer(paused, now + 10 * 60 * 1000);
+    expect(readElapsed(again, now + 10 * 60 * 1000 + 30_000)).toBe(120_000);
+  });
+
+  it("runs a custom countdown from the chosen minutes", () => {
+    const custom = setCustomMinutes(setTimerMode(defaultTimer(), "custom"), 10);
+    const running = startTimer(custom, 0);
+    expect(readRemaining(running, 60_000)).toBe(9 * 60 * 1000);
+    const done = completePhase({ ...running, endsAt: 10 * 60 * 1000 }, 10 * 60 * 1000);
+    expect(done.finished.completed).toBe(true);
+    expect(done.finished.elapsedMs).toBe(10 * 60 * 1000);
+    expect(done.next.running).toBe(false);
+    expect(formatClock(readRemaining(done.next, 10 * 60 * 1000))).toBe("10:00");
   });
 
   it("uses a long break on the fourth focus", () => {
