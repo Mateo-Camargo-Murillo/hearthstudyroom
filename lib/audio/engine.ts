@@ -31,7 +31,10 @@ export class SoundEngine {
   setMaster(volume: number) {
     if (!this.master || !this.context) return;
     const next = Math.min(1, Math.max(0, volume));
-    this.master.gain.setTargetAtTime(next, this.context.currentTime, 0.05);
+    // Set the value directly. A scheduled ramp can stay at silence if the
+    // context was suspended when the ramp was created.
+    this.master.gain.cancelScheduledValues(this.context.currentTime);
+    this.master.gain.setValueAtTime(next, this.context.currentTime);
   }
 
   sync(active: { id: SoundId; volume: number }[], master: number) {
@@ -57,7 +60,6 @@ export class SoundEngine {
         continue;
       }
       const gain = context.createGain();
-      gain.gain.value = 0.0001;
       gain.connect(this.master!);
       aim(context, gain, loudness);
       const stop = startLayer(context, gain, sound.id, this.buffer(context, sound.id));
@@ -150,7 +152,8 @@ export class SoundEngine {
 
 function aim(context: AudioContext, gain: GainNode, value: number) {
   const next = Math.min(1, Math.max(0, value));
-  gain.gain.setTargetAtTime(next, context.currentTime, 0.06);
+  gain.gain.cancelScheduledValues(context.currentTime);
+  gain.gain.setValueAtTime(next, context.currentTime);
 }
 
 function startLayer(context: AudioContext, destination: GainNode, id: SoundId, buffer: AudioBuffer): Stop {
@@ -173,8 +176,8 @@ function startLayer(context: AudioContext, destination: GainNode, id: SoundId, b
   };
 
   if (id === "rain" || id === "heavy-rain") {
-    loop("bandpass", id === "heavy-rain" ? 680 : 1200, 0.5, id === "heavy-rain" ? 1 : 0.85);
-    if (id === "heavy-rain") loop("lowpass", 260, 0.7, 0.55);
+    loop("bandpass", id === "heavy-rain" ? 680 : 1100, 0.55, id === "heavy-rain" ? 1.35 : 1.05);
+    if (id === "heavy-rain") loop("lowpass", 240, 0.7, 0.7);
   }
   if (id === "fireplace") loop("lowpass", 420, 0.6, 0.8);
   if (id === "cafe") loop("bandpass", 700, 0.5, 0.45);

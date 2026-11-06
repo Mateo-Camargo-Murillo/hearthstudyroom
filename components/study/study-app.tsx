@@ -286,15 +286,38 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
 
   useEffect(() => {
     if (!ready) return;
-    startAmbience();
+    // Do not create the audio context here. Browsers keep a context created
+    // before a click suspended, and then the room stays silent.
     const unlock = () => startAmbience();
     window.addEventListener("pointerdown", unlock, true);
     window.addEventListener("keydown", unlock, true);
+    if (getSoundEngine().contextState() === "running") startAmbience();
     return () => {
       window.removeEventListener("pointerdown", unlock, true);
       window.removeEventListener("keydown", unlock, true);
     };
   }, [prefs.activeSounds, prefs.soundVolumes, prefs.masterVolume, premium, ready, weather, room.id, ambienceEnabled]);
+
+  function onSpeaker() {
+    const engine = getSoundEngine();
+    if (ambienceEnabledRef.current && engine.contextState() === "running") {
+      ambienceEnabledRef.current = false;
+      setAmbienceEnabled(false);
+      window.localStorage.setItem("hearth.ambience", "off");
+      engine.stop();
+      setAudioState("none");
+      return;
+    }
+    ambienceEnabledRef.current = true;
+    setAmbienceEnabled(true);
+    window.localStorage.setItem("hearth.ambience", "on");
+    if (prefsRef.current.masterVolume < 0.2) {
+      const next = { ...prefsRef.current, masterVolume: 0.85 };
+      prefsRef.current = next;
+      setPrefs(next);
+    }
+    startAmbience();
+  }
 
   useEffect(() => {
     if (!ready) return;
@@ -590,6 +613,9 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
             <HeaderControl label="Settings" pressed={panel === "settings"} onClick={() => setPanel((current) => current === "settings" ? null : "settings")}><Settings className="size-4" /></HeaderControl>
             <HeaderControl label="Focus mode" onClick={enterFocus}><Focus className="size-4" /></HeaderControl>
             <HeaderControl label="Full screen" onClick={() => void toggleFullscreen()}><Expand className="size-4" /></HeaderControl>
+            <HeaderControl label={audioState === "running" ? "Mute the room" : "Turn sound on"} pressed={audioState === "running"} onClick={onSpeaker}>
+              {audioState === "running" ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
+            </HeaderControl>
             <ThemeButton />
             <HeaderControl label={user ? "Account" : "Login"} href={user ? "/account" : "/login"}><UserRound className="size-4" /></HeaderControl>
           </div>
@@ -676,9 +702,7 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
                     <p className="text-xs text-[#f6efe4]/65" data-audio-state={audioState}>
                       {audioState === "running"
                         ? `${getSound(layersFor(room.id, weather, prefs, premium, ambienceEnabled)[0]?.id ?? "")?.name ?? "The room"} is playing.`
-                        : audioState === "none"
-                          ? "Sound is off."
-                          : "Click the room once if you don't hear it yet."}
+                        : "Sound is off until you tap the speaker in the corner. The browser blocks it otherwise."}
                     </p>
                   </div>
                 </div>
