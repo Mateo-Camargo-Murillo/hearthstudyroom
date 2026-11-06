@@ -137,12 +137,10 @@ export function atmosphereFor(roomId: string) {
 export function lightFor(roomId: string, time: TimeOfDay | null) {
   const spec = atmosphereFor(roomId);
   const active = time ?? spec.native;
-  if (active === spec.native) return { active, lamp: 1, shadow: 1, tint: null as string | null, veil: null as string | null };
-  if (active === "day") {
-    return { active, lamp: 0.34, shadow: 0.4, tint: "rgba(255, 246, 226, 0.22)", veil: "rgba(255, 236, 210, 0.05)" };
+  // Night on a day or sunset painting keeps its existing window grade.
+  // Day and sunset are not faked with a coloured rectangle.
+  if (active === "night" && spec.native !== "night") {
+    return { active, lamp: 1, shadow: 1, tint: "rgba(6, 12, 32, 0.48)", veil: "rgba(4, 8, 20, 0.2)" };
   }
-  if (active === "sunset") {
-    return { active, lamp: 0.92, shadow: 0.66, tint: "rgba(214, 104, 42, 0.2)", veil: "rgba(120, 48, 16, 0.06)" };
-  }
-  return { active, lamp: 1, shadow: 1, tint: "rgba(6, 12, 32, 0.48)", veil: "rgba(4, 8, 20, 0.2)" };
+  return { active, lamp: 1, shadow: 1, tint: null as string | null, veil: null as string | null };
 }
