@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { MidnightLibraryLife, type LifeMotion } from "@/components/study/midnight-life";
 import { getRoom, type WeatherKind } from "@/lib/rooms";
 
 const COUNTS: Record<WeatherKind, number> = {
@@ -11,8 +12,9 @@ const COUNTS: Record<WeatherKind, number> = {
   petals: 12,
 };
 
-export function RoomScene({ roomId, priority = false }: { roomId: string; priority?: boolean }) {
+export function RoomScene({ roomId, priority = false, motion = "on" }: { roomId: string; priority?: boolean; motion?: LifeMotion }) {
   const room = getRoom(roomId) ?? getRoom("rainy-bedroom")!;
+  const livingLibrary = room.id === "midnight-library";
   const bits = Array.from({ length: COUNTS[room.weather] }, (_, index) => index);
 
   return (
@@ -25,6 +27,7 @@ export function RoomScene({ roomId, priority = false }: { roomId: string; priori
         sizes="100vw"
         className="object-cover object-[center_60%]"
       />
+      {!livingLibrary && (
       <div
         className="pointer-events-none absolute overflow-hidden"
         style={room.window}
@@ -41,6 +44,7 @@ export function RoomScene({ roomId, priority = false }: { roomId: string; priori
           />
         ))}
       </div>
+      )}
       {room.steam && (
         <div className="pointer-events-none absolute" style={{ left: room.steam.left, top: room.steam.top }}>
           <span className="steam" />
@@ -48,13 +52,16 @@ export function RoomScene({ roomId, priority = false }: { roomId: string; priori
           <span className="steam steam-later" />
         </div>
       )}
-      <div
-        className="lamp-wash pointer-events-none absolute size-40 -translate-x-1/2 -translate-y-1/2 rounded-full"
-        style={{ left: room.lamp.left, top: room.lamp.top }}
-      />
+      {!livingLibrary && (
+        <div
+          className="lamp-wash pointer-events-none absolute size-40 -translate-x-1/2 -translate-y-1/2 rounded-full"
+          style={{ left: room.lamp.left, top: room.lamp.top }}
+        />
+      )}
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_40%,rgba(12,8,6,0.45)_100%)]" />
       <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/45 to-transparent" />
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/55 to-transparent" />
+      {livingLibrary && <MidnightLibraryLife motion={motion} />}
     </div>
   );
 }

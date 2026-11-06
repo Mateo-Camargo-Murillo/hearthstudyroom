@@ -7,7 +7,7 @@ The free rooms work without an account. An account keeps that desk across device
 ## How it is built
 
 - Next.js, TypeScript, Tailwind, and shadcn/ui
-- Rooms are original SVG and CSS scenes. Sounds are synthesized in the browser with the Web Audio API. Nothing is copied from another product, and nothing plays until you press play.
+- Rooms are painted interiors. Sounds are synthesized in the browser with the Web Audio API. Nothing is copied from another product, and nothing plays until you press play.
 - The timer stores an end timestamp. Hiding the tab does not stretch or shrink the minute.
 - Accounts and study data use Supabase when `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and, for billing and contact, `SUPABASE_SERVICE_ROLE_KEY` are set.
 - Until those are set, Hearth uses its own tables: PGlite in local development, and the hosted Postgres database when this app is published. Passwords are hashed. Sessions live in an httpOnly cookie.
@@ -21,6 +21,8 @@ npm run dev
 ```
 
 Open http://127.0.0.1:3457
+
+The Midnight Library is the animated room. Choose it from the study desk, then leave the pointer still. Rain falls inside the three gothic windows, candle flames flicker where the candles are painted, and lightning flashes outside every few seconds. Settings, under Room animation, has Animations On, Animations Off, and Reduced Motion. On is the default unless the device asks for reduced motion. A saved choice is kept. The other rooms are still still paintings.
 
 ```bash
 npm test

@@ -71,6 +71,12 @@ type Me = {
   entitlement: Entitlement;
 };
 
+type MotionChoice = "on" | "off" | "reduced";
+
+function chooseMotion(next: MotionChoice) {
+  window.localStorage.setItem("hearth.motion", next);
+}
+
 export function StudyApp() {
   const [me, setMe] = useState<Me | null>(null);
   const [prefs, setPrefs] = useState<Preferences>(DEFAULT_PREFERENCES);
@@ -81,7 +87,7 @@ export function StudyApp() {
   const [focusMode, setFocusMode] = useState(false);
   const [deskHidden, setDeskHidden] = useState(false);
   const [timerHidden, setTimerHidden] = useState(false);
-  const [motionOff, setMotionOff] = useState(false);
+  const [motion, setMotion] = useState<MotionChoice>("on");
   const [audioState, setAudioState] = useState("none");
   const [panel, setPanel] = useState<"timer" | "sounds" | "tasks" | "rooms" | "music" | "settings" | null>(null);
   const [upgrade, setUpgrade] = useState<string | null>(null);
@@ -152,14 +158,13 @@ export function StudyApp() {
 
   useEffect(() => {
     const stored = window.localStorage.getItem("hearth.motion");
-    if (stored === "off") setMotionOff(true);
+    if (stored === "on" || stored === "off" || stored === "reduced") setMotion(stored);
+    else if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) setMotion("reduced");
   }, []);
 
   useEffect(() => {
-    document.documentElement.classList.toggle("motion-off", motionOff);
-    if (motionOff) window.localStorage.setItem("hearth.motion", "off");
-    else if (window.localStorage.getItem("hearth.motion") === "off") window.localStorage.removeItem("hearth.motion");
-  }, [motionOff]);
+    document.documentElement.classList.toggle("motion-off", motion !== "on");
+  }, [motion]);
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 250);
@@ -449,7 +454,7 @@ export function StudyApp() {
 
   return (
     <div className="relative h-dvh overflow-hidden text-[#f6efe4]">
-      <RoomScene roomId={room.id} priority />
+      <RoomScene roomId={room.id} priority motion={motion} />
 
       {showDesk && (
         <header className="absolute inset-x-0 top-0 z-20 flex items-center gap-2 px-3 py-3 md:px-5">
@@ -594,10 +599,26 @@ export function StudyApp() {
                       }}
                     />
                   </label>
-                  <label className="flex items-center justify-between gap-3 text-sm">
-                    <span>Reduce animation</span>
-                    <Switch checked={motionOff} onCheckedChange={setMotionOff} />
-                  </label>
+                  <div className="space-y-2 text-sm">
+                    <p id="motion-label">Room animation</p>
+                    <div role="radiogroup" aria-labelledby="motion-label" className="grid grid-cols-3 gap-1 rounded-2xl border border-[#e7c27a]/25 p-1">
+                      {(["on", "off", "reduced"] as const).map((choice) => (
+                        <button
+                          key={choice}
+                          type="button"
+                          role="radio"
+                          aria-checked={motion === choice}
+                          className={`rounded-xl px-2 py-1.5 text-xs ${motion === choice ? "bg-[#e7c27a] text-[#1a120c]" : "text-[#f6efe4]/80"}`}
+                          onClick={() => {
+                            setMotion(choice);
+                            chooseMotion(choice);
+                          }}
+                        >
+                          {choice === "on" ? "Animations On" : choice === "off" ? "Animations Off" : "Reduced Motion"}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <div className="flex items-center justify-between gap-3 text-sm">
                     <span>Colour theme</span>
                     <ThemeButton />
