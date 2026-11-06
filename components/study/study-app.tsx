@@ -819,7 +819,7 @@ export function StudyApp() {
               </div>
               <nav className="plaque flex max-w-full items-center gap-0.5 overflow-x-auto rounded-[1.7rem] p-1" aria-label="Study controls">
                 <DockButton label="Study timer" short="Timer" pressed={panel === "timer"} onClick={() => setPanel((current) => current === "timer" ? null : "timer")}><Timer className="size-4" /></DockButton>
-                <DockButton label="Music" short="Music" pressed={musicOn || panel === "music"} onClick={() => { if (!musicOn) { void chooseMusic(musicId); setPanel("music"); return; } setPanel((current) => current === "music" ? null : "music"); }}><Music2 className="size-4" /></DockButton>
+                <DockButton label="Music" short="Music" pressed={panel === "music"} onClick={() => { if (!musicOn) { void chooseMusic(musicId); setPanel("music"); return; } setPanel((current) => current === "music" ? null : "music"); }}><Music2 className="size-4" /></DockButton>
                 <DockButton label="Weather" short="Weather" pressed={panel === "sounds"} onClick={() => setPanel((current) => current === "sounds" ? null : "sounds")}><CloudRain className="size-4" /></DockButton>
                 <DockButton label="Tasks" short="Tasks" pressed={panel === "tasks"} onClick={() => setPanel((current) => current === "tasks" ? null : "tasks")}><ListTodo className="size-4" /></DockButton>
                 <DockButton label="Study rooms" short="Rooms" pressed={panel === "rooms"} onClick={() => setPanel((current) => current === "rooms" ? null : "rooms")}><LayoutGrid className="size-4" /></DockButton>
