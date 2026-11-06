@@ -7,6 +7,7 @@ import {
   BarChart3,
   Check,
   ChevronDown,
+  ChevronUp,
   CloudRain,
   Expand,
   Focus,
@@ -98,6 +99,7 @@ export function StudyApp() {
   const [focusMode, setFocusMode] = useState(false);
   const [deskHidden, setDeskHidden] = useState(false);
   const [menuOpen, setMenuOpen] = useState(true);
+  const [timerExpanded, setTimerExpanded] = useState(false);
   const [timerHidden, setTimerHidden] = useState(false);
   const [motion, setMotion] = useState<MotionChoice>("on");
   const [rain, setRain] = useState<RainChoice>("on");
@@ -175,6 +177,7 @@ export function StudyApp() {
     if (stored === "on" || stored === "off" || stored === "reduced") setMotion(stored);
     else if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) setMotion("reduced");
     if (window.localStorage.getItem("hearth.menu") === "closed") setMenuOpen(false);
+    if (window.localStorage.getItem("hearth.timerDock") === "open") setTimerExpanded(true);
     const storedRain = window.localStorage.getItem("hearth.rain");
     if (storedRain === "off") setRain("off");
     else if (storedRain === "on" || storedRain === "light" || storedRain === "steady" || storedRain === "heavy") setRain("on");
@@ -469,6 +472,11 @@ export function StudyApp() {
     if (!open) setPanel(null);
   }
 
+  function setTimerDock(open: boolean) {
+    setTimerExpanded(open);
+    window.localStorage.setItem("hearth.timerDock", open ? "open" : "closed");
+  }
+
   function enterFocus() {
     setFocusMode(true);
     setDeskHidden(false);
@@ -524,9 +532,10 @@ export function StudyApp() {
       )}
 
       {showDesk && (
-        <div className="absolute inset-x-0 bottom-0 z-20 flex flex-col items-stretch gap-2 p-3 md:items-end md:p-5">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-end p-3 md:p-5">
+          <div className="pointer-events-auto flex max-h-[calc(100dvh-5.25rem)] w-full max-w-full flex-col items-end gap-2 md:max-h-[calc(100dvh-5.75rem)] md:w-max">
           {menuOpen && panel && (
-            <section className="plaque max-h-[min(52dvh,520px)] w-full overflow-auto rounded-3xl p-4 md:w-[420px]" aria-label="Study tools">
+            <section className="plaque min-h-0 w-[min(calc(100vw-1.5rem),28rem)] max-w-full flex-auto self-end overflow-y-auto overscroll-contain rounded-3xl p-4 md:w-[min(calc(100vw-2.5rem),28rem)]" aria-label="Study tools">
               {panel === "timer" && (
                 <div className="space-y-3">
                   <p className="font-heading text-2xl">The clock</p>
@@ -751,36 +760,41 @@ export function StudyApp() {
           )}
 
           {menuOpen ? (
-          <div className="flex flex-col items-stretch gap-2 md:items-end">
-            <nav className="plaque flex max-w-full gap-1 overflow-x-auto rounded-3xl p-1.5" aria-label="Study controls">
-              <DockButton label="Study timer" short="Timer" pressed={panel === "timer"} onClick={() => setPanel((current) => current === "timer" ? null : "timer")}><Timer className="size-5" /></DockButton>
-              <DockButton label="Music" short="Music" pressed={panel === "music"} onClick={() => setPanel((current) => current === "music" ? null : "music")}><Music2 className="size-5" /></DockButton>
-              <DockButton label="Weather and ambience" short="Weather" pressed={panel === "sounds"} onClick={() => setPanel((current) => current === "sounds" ? null : "sounds")}><CloudRain className="size-5" /></DockButton>
-              <DockButton label="Tasks" short="Tasks" pressed={panel === "tasks"} onClick={() => setPanel((current) => current === "tasks" ? null : "tasks")}><ListTodo className="size-5" /></DockButton>
-              <DockButton label="Study rooms" short="Rooms" pressed={panel === "rooms"} onClick={() => setPanel((current) => current === "rooms" ? null : "rooms")}><LayoutGrid className="size-5" /></DockButton>
-              <DockButton label="Study statistics" short="Stats" pressed={false} href="/dashboard"><BarChart3 className="size-5" /></DockButton>
-              <DockButton label="Settings" short="Settings" pressed={panel === "settings"} onClick={() => setPanel((current) => current === "settings" ? null : "settings")}><Settings className="size-5" /></DockButton>
-              <DockButton label={user ? "Account" : "Login"} short={user ? "Account" : "Login"} pressed={false} href={user ? "/account" : "/login"}><UserRound className="size-5" /></DockButton>
-              <DockButton label="Focus mode" short="Focus" pressed={false} onClick={enterFocus}><Focus className="size-5" /></DockButton>
-              <DockButton label="Hide menu" short="Hide" pressed={false} onClick={() => setMenu(false)}><ChevronDown className="size-5" /></DockButton>
-            </nav>
-            <TimerPlaque
-              remaining={remaining}
-              progress={progress}
-              label={modeLabel(timer)}
-              running={timer.running}
-              note={!user ? `Today · ${todayMinutes} min on this browser` : undefined}
-              onToggle={toggleTimer}
-              onReset={onReset}
-              onOpen={() => setPanel("timer")}
-            />
-          </div>
+            <div className="plaque flex w-full max-w-[calc(100vw-1.5rem)] shrink-0 flex-col overflow-hidden rounded-[1.7rem] md:max-w-[calc(100vw-2.5rem)] md:w-auto md:flex-row md:items-stretch">
+              <div className={`flex min-w-0 items-center md:contents ${timerExpanded ? "flex-wrap justify-end" : "flex-nowrap"}`}>
+                <TimerDock
+                  remaining={remaining}
+                  progress={progress}
+                  label={modeLabel(timer)}
+                  running={timer.running}
+                  note={!user ? `Today · ${todayMinutes} min on this browser` : undefined}
+                  expanded={timerExpanded}
+                  onToggle={toggleTimer}
+                  onReset={onReset}
+                  onOpen={() => setPanel((current) => current === "timer" ? null : "timer")}
+                  onExpanded={setTimerDock}
+                />
+                <ToolbarExtras className="md:hidden" user={user} settingsPressed={panel === "settings"} onSettings={() => setPanel((current) => current === "settings" ? null : "settings")} onFocus={enterFocus} onHide={() => setMenu(false)} />
+              </div>
+              <div className="flex min-w-0 items-stretch border-t border-[#e7c27a]/25 md:border-t-0 md:border-l">
+                <nav className="grid min-w-0 flex-1 grid-cols-6 items-center gap-0.5 overflow-x-auto p-1 max-md:[&_a]:w-full max-md:[&_a]:min-w-0 max-md:[&_button]:w-full max-md:[&_button]:min-w-0 md:flex md:w-auto md:flex-none md:items-center" aria-label="Study controls">
+                  <DockButton label="Study timer" short="Timer" pressed={panel === "timer"} onClick={() => setPanel((current) => current === "timer" ? null : "timer")}><Timer className="size-4" /></DockButton>
+                  <DockButton label="Music" short="Music" pressed={panel === "music"} onClick={() => setPanel((current) => current === "music" ? null : "music")}><Music2 className="size-4" /></DockButton>
+                  <DockButton label="Weather and ambience" short="Weather" pressed={panel === "sounds"} onClick={() => setPanel((current) => current === "sounds" ? null : "sounds")}><CloudRain className="size-4" /></DockButton>
+                  <DockButton label="Tasks" short="Tasks" pressed={panel === "tasks"} onClick={() => setPanel((current) => current === "tasks" ? null : "tasks")}><ListTodo className="size-4" /></DockButton>
+                  <DockButton label="Study rooms" short="Rooms" pressed={panel === "rooms"} onClick={() => setPanel((current) => current === "rooms" ? null : "rooms")}><LayoutGrid className="size-4" /></DockButton>
+                  <DockButton label="Study statistics" short="Stats" pressed={false} href="/dashboard"><BarChart3 className="size-4" /></DockButton>
+                </nav>
+                <ToolbarExtras className="hidden border-l border-[#e7c27a]/25 md:flex" user={user} settingsPressed={panel === "settings"} onSettings={() => setPanel((current) => current === "settings" ? null : "settings")} onFocus={enterFocus} onHide={() => setMenu(false)} />
+              </div>
+            </div>
           ) : (
-            <button type="button" className="plaque flex items-center gap-2 rounded-full px-4 py-2 text-sm" onClick={() => setMenu(true)} aria-expanded={false} aria-label="Show menu">
+            <button type="button" className="plaque flex shrink-0 items-center gap-2 rounded-full px-4 py-2 text-sm" onClick={() => setMenu(true)} aria-expanded={false} aria-label="Show menu">
               <span className="font-heading text-lg tabular-nums">{formatClock(remaining)}</span>
               <span>Menu</span>
             </button>
           )}
+          </div>
         </div>
       )}
 
@@ -836,18 +850,118 @@ function withResolvedRooms(preferences: Preferences) {
   };
 }
 
-function DockButton({ label, short, pressed, onClick, href, children }: { label: string; short: string; pressed: boolean; onClick?: () => void; href?: string; children: ReactNode }) {
-  const className = `flex h-14 min-w-16 flex-col items-center justify-center gap-1 rounded-2xl px-2 text-[10px] leading-none transition-colors ${pressed ? "bg-[#e7c27a] text-[#2a160c]" : "text-[#f6efe4] hover:bg-white/10"}`;
+function ToolbarExtras({
+  className,
+  user,
+  settingsPressed,
+  onSettings,
+  onFocus,
+  onHide,
+}: {
+  className?: string;
+  user: Viewer | null;
+  settingsPressed: boolean;
+  onSettings: () => void;
+  onFocus: () => void;
+  onHide: () => void;
+}) {
+  return (
+    <div className={`flex shrink-0 items-center ${className ?? ""}`}>
+      <div className="flex items-center gap-0.5 px-1" aria-label="Desk options">
+        <DockButton quiet label="Settings" short="Settings" pressed={settingsPressed} onClick={onSettings}><Settings className="size-4" /></DockButton>
+        <DockButton quiet label="Focus mode" short="Focus" pressed={false} onClick={onFocus}><Focus className="size-4" /></DockButton>
+        <DockButton quiet label={user ? "Account" : "Login"} short={user ? "Account" : "Login"} pressed={false} href={user ? "/account" : "/login"}><UserRound className="size-4" /></DockButton>
+      </div>
+      <button type="button" className="grid min-h-12 w-8 shrink-0 place-items-center self-stretch text-[#e7c27a] hover:bg-white/10" onClick={onHide} aria-label="Hide menu">
+        <ChevronDown className="size-4" />
+      </button>
+    </div>
+  );
+}
+
+function DockButton({ label, short, pressed, onClick, href, children, quiet = false }: { label: string; short: string; pressed: boolean; onClick?: () => void; href?: string; children: ReactNode; quiet?: boolean }) {
+  const className = quiet
+    ? `grid size-10 shrink-0 place-items-center rounded-xl transition-colors [&_svg]:size-4 ${pressed ? "bg-[#e7c27a]/18 text-[#f6e2b0] shadow-[inset_0_0_0_1px_rgb(231_194_122/0.6)]" : "text-[#e7c27a] hover:bg-white/10"}`
+    : `flex h-12 min-w-11 shrink-0 flex-col items-center justify-center gap-0.5 rounded-2xl px-1.5 text-[10px] leading-none transition-colors [&_svg]:size-4 ${pressed ? "bg-[#e7c27a]/18 text-[#e7c27a] shadow-[inset_0_0_0_1px_rgb(231_194_122/0.6)] [&_svg]:text-[#f6e2b0]" : "text-[#f6efe4]/80 hover:bg-white/10 [&_svg]:text-[#e7c27a]"}`;
   const control = href ? (
-    <Link href={href} className={className} aria-label={label}>{children}<span>{short}</span></Link>
+    <Link href={href} className={className} aria-label={label}>{children}{!quiet && <span>{short}</span>}</Link>
   ) : (
-    <button type="button" className={className} aria-label={label} aria-pressed={pressed} onClick={onClick}>{children}<span>{short}</span></button>
+    <button type="button" className={className} aria-label={label} aria-pressed={pressed} onClick={onClick}>{children}{!quiet && <span>{short}</span>}</button>
   );
   return (
     <Tooltip>
       <TooltipTrigger asChild>{control}</TooltipTrigger>
       <TooltipContent side="top">{label}</TooltipContent>
     </Tooltip>
+  );
+}
+
+function TimerDock({
+  remaining,
+  progress,
+  label,
+  running,
+  note,
+  expanded,
+  onToggle,
+  onReset,
+  onOpen,
+  onExpanded,
+}: {
+  remaining: number;
+  progress: number;
+  label: string;
+  running: boolean;
+  note?: string;
+  expanded: boolean;
+  onToggle: () => void;
+  onReset: () => void;
+  onOpen: () => void;
+  onExpanded: (open: boolean) => void;
+}) {
+  const ring = 2 * Math.PI * 16;
+  return (
+    <div className="flex min-w-0 items-center gap-1 px-1.5 py-1 max-md:gap-0.5 max-md:px-1">
+      {expanded ? (
+        <button type="button" className="text-[#e7c27a]" onClick={onOpen} aria-label="Open timer settings">
+          <TimerFace remaining={remaining} progress={progress} phase={label} size={92} />
+        </button>
+      ) : (
+        <button type="button" className="flex min-w-0 items-center gap-2 rounded-2xl px-1.5 py-1 text-left hover:bg-white/10 max-md:gap-1.5 max-md:px-1" onClick={onOpen} aria-label="Open timer settings">
+          <span className="relative grid size-10 shrink-0 place-items-center text-[#e7c27a]">
+            <svg viewBox="0 0 40 40" className="absolute inset-0 -rotate-90">
+              <circle cx="20" cy="20" r="16" fill="none" stroke="currentColor" strokeOpacity="0.22" strokeWidth="2.5" />
+              <circle cx="20" cy="20" r="16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeDasharray={`${ring * Math.min(1, Math.max(0, progress))} ${ring}`} />
+            </svg>
+            <Timer className="size-3.5" />
+          </span>
+          <span className="min-w-[4.5rem] leading-none max-md:min-w-[3.75rem]">
+            <span className="block font-heading text-xl tabular-nums">{formatClock(remaining)}</span>
+            <span className="mt-1 block text-[10px] tracking-[0.14em] text-[#f6efe4]/60 uppercase">{label}</span>
+          </span>
+        </button>
+      )}
+      {expanded ? (
+        <div className="grid gap-1.5 pr-1">
+          <Button className="h-9" onClick={onToggle}>{running ? <Pause /> : <Play />}{running ? "Pause" : "Start"}</Button>
+          <button type="button" className="desk-chip h-8" onClick={onReset}><RotateCcw className="size-3.5" />Reset</button>
+          {note && <p className="max-w-36 text-[11px] leading-snug text-[#f6efe4]/70">{note}</p>}
+        </div>
+      ) : (
+        <button type="button" className="grid size-10 place-items-center rounded-2xl text-[#e7c27a] hover:bg-white/10" onClick={onToggle} aria-label={running ? "Pause timer" : "Start timer"}>
+          {running ? <Pause className="size-4" /> : <Play className="size-4" />}
+        </button>
+      )}
+      <button
+        type="button"
+        className="grid size-8 shrink-0 place-items-center rounded-xl text-[#e7c27a]/85 hover:bg-white/10"
+        onClick={() => onExpanded(!expanded)}
+        aria-expanded={expanded}
+        aria-label={expanded ? "Collapse timer" : "Expand timer"}
+      >
+        {expanded ? <ChevronDown className="size-4" /> : <ChevronUp className="size-4" />}
+      </button>
+    </div>
   );
 }
 
