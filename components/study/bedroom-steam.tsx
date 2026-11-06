@@ -5,19 +5,26 @@ import type { LifeMotion } from "@/components/study/midnight-life";
 
 const IMAGE_W = 1280;
 const IMAGE_H = 720;
-const CUP_X = 842;
-const CUP_Y = 500;
+/** Coffee surface in the bedroom painting, clear of the handle and the rim. */
+const CUP_X = 838;
+const CUP_Y = 494;
+const LIFE = 12;
 
 type Wisp = {
-  x: number;
-  y: number;
-  age: number;
-  life: number;
+  origin: number;
   rise: number;
   sway: number;
-  phase: number;
-  size: number;
+  turns: number;
+  lean: number;
+  width: number;
+  offset: number;
 };
+
+const WISPS: Wisp[] = [
+  { origin: CUP_X - 5, rise: 34, sway: 5.5, turns: 1.15, lean: -7, width: 1.7, offset: 0 },
+  { origin: CUP_X + 1, rise: 50, sway: 8, turns: 1.75, lean: -2.5, width: 2.05, offset: 1 / 3 },
+  { origin: CUP_X + 6, rise: 42, sway: 6.4, turns: 0.9, lean: 3.5, width: 1.55, offset: 2 / 3 },
+];
 
 export function BedroomSteam({ motion }: { motion: LifeMotion }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -27,24 +34,12 @@ export function BedroomSteam({ motion }: { motion: LifeMotion }) {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    if (motion === "off") {
-      canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
-      canvas.dataset.lifeFrames = "0";
-      return;
-    }
     const view = canvas.getContext("2d");
     if (!view) return;
 
-    const reduced = motion === "reduced";
-    const wisps = Array.from({ length: reduced ? 6 : 14 }, () => makeWisp(Math.random()));
-    const buffer = document.createElement("canvas");
-    buffer.width = IMAGE_W;
-    buffer.height = IMAGE_H;
-    const pen = buffer.getContext("2d");
-    if (!pen) return;
-
     let stopped = false;
     let last = performance.now();
+    let elapsed = 0;
     let frames = 0;
     let handle = 0;
 
@@ -66,27 +61,25 @@ export function BedroomSteam({ motion }: { motion: LifeMotion }) {
       if (stopped) return;
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
+      const mode = motionRef.current;
+      const pace = mode === "off" ? 0.22 : mode === "reduced" ? 0.4 : 1;
+      const swayScale = mode === "off" ? 0.25 : mode === "reduced" ? 0.45 : 1;
+      elapsed += dt * pace;
       frames += 1;
       canvas.dataset.lifeFrames = String(frames);
-      const pace = motionRef.current === "reduced" ? 0.45 : 1;
-      pen.clearRect(0, 0, IMAGE_W, IMAGE_H);
-      drawMouth(pen, now / 1000);
-      for (const wisp of wisps) {
-        wisp.age += dt * pace;
-        if (wisp.age >= wisp.life) resetWisp(wisp);
-        drawWisp(pen, wisp);
-      }
-      const dpr = canvas.width / Math.max(1, canvas.clientWidth);
-      const boxW = canvas.width / dpr;
-      const boxH = canvas.height / dpr;
+      canvas.dataset.motion = mode;
+
+      const boxW = Math.max(1, canvas.clientWidth);
+      const boxH = Math.max(1, canvas.clientHeight);
+      const dpr = canvas.width / boxW;
       const scale = Math.max(boxW / IMAGE_W, boxH / IMAGE_H);
-      const renderedW = IMAGE_W * scale;
-      const renderedH = IMAGE_H * scale;
-      const offsetX = boxW * 0.5 - renderedW * 0.5;
-      const offsetY = boxH * 0.6 - renderedH * 0.6;
+      const offsetX = boxW * 0.5 - IMAGE_W * scale * 0.5;
+      const offsetY = boxH * 0.6 - IMAGE_H * scale * 0.6;
+
       view.setTransform(dpr, 0, 0, dpr, 0, 0);
       view.clearRect(0, 0, boxW, boxH);
-      view.drawImage(buffer, offsetX, offsetY, renderedW, renderedH);
+      view.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * offsetX, dpr * offsetY);
+      for (const wisp of WISPS) drawWisp(view, wisp, elapsed, swayScale);
       handle = requestAnimationFrame(tick);
     };
     handle = requestAnimationFrame(tick);
@@ -96,73 +89,36 @@ export function BedroomSteam({ motion }: { motion: LifeMotion }) {
       cancelAnimationFrame(handle);
       observer.disconnect();
     };
-  }, [motion]);
+  }, []);
 
-  return <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 z-[2]" aria-hidden data-life="bedroom-steam" data-motion={motion} />;
+  return (
+    <canvas
+      ref={canvasRef}
+      className="pointer-events-none absolute inset-0 z-[2]"
+      aria-hidden
+      data-life="bedroom-steam"
+      data-motion={motion}
+    />
+  );
 }
 
-function makeWisp(ageRatio: number): Wisp {
-  const wisp = {
-    x: 0,
-    y: 0,
-    age: 0,
-    life: 1,
-    rise: 1,
-    sway: 1,
-    phase: 0,
-    size: 1,
-  };
-  resetWisp(wisp);
-  wisp.age = wisp.life * ageRatio;
-  return wisp;
-}
-
-function resetWisp(wisp: Wisp) {
-  wisp.x = CUP_X - 7 + Math.random() * 14;
-  wisp.y = CUP_Y + Math.random() * 3;
-  wisp.age = 0;
-  wisp.life = 7 + Math.random() * 5;
-  wisp.rise = 42 + Math.random() * 34;
-  wisp.sway = 5 + Math.random() * 7;
-  wisp.phase = Math.random() * Math.PI * 2;
-  wisp.size = 3.5 + Math.random() * 3.2;
-}
-
-function driftAt(wisp: Wisp, progress: number) {
-  const spread = progress * progress;
-  return Math.sin(wisp.phase + progress * 2.1) * wisp.sway * spread
-    + Math.sin(wisp.phase * 0.37 + progress * 5.4) * 1.8 * spread;
-}
-
-function drawMouth(pen: CanvasRenderingContext2D, time: number) {
-  const pulse = 0.82 + Math.sin(time * 0.8) * 0.18;
-  const haze = pen.createRadialGradient(CUP_X, CUP_Y - 2, 1, CUP_X, CUP_Y - 8, 20);
-  haze.addColorStop(0, `rgba(214, 200, 182, ${0.07 * pulse})`);
-  haze.addColorStop(0.45, `rgba(198, 184, 166, ${0.028 * pulse})`);
-  haze.addColorStop(1, "rgba(186, 172, 156, 0)");
-  pen.fillStyle = haze;
-  pen.beginPath();
-  pen.ellipse(CUP_X, CUP_Y - 4, 15, 5.5, 0, 0, Math.PI * 2);
-  pen.fill();
-}
-
-function drawWisp(pen: CanvasRenderingContext2D, wisp: Wisp) {
-  const progress = wisp.age / wisp.life;
-  if (progress <= 0 || progress >= 1) return;
-  for (let step = 0; step < 4; step += 1) {
-    const sample = progress - step * 0.055;
-    if (sample <= 0.02) continue;
-    const lift = 1 - (1 - sample) ** 1.45;
-    const x = wisp.x + driftAt(wisp, sample);
-    const y = wisp.y - wisp.rise * lift;
-    const appear = Math.min(1, sample / 0.14);
-    const fade = appear * (1 - sample) ** 1.25;
-    const alpha = fade * 0.062 * (1 - step * 0.16);
-    const radius = wisp.size * (0.62 + lift * lift * 2.3) * (1 + step * 0.14);
+function drawWisp(pen: CanvasRenderingContext2D, wisp: Wisp, elapsed: number, swayScale: number) {
+  const head = (elapsed / LIFE + wisp.offset) % 1;
+  for (let step = 0; step < 8; step += 1) {
+    const progress = head - step * 0.042;
+    if (progress <= 0.015) continue;
+    const lift = progress * progress * (3 - 2 * progress);
+    const curl = Math.sin(progress * wisp.turns * Math.PI * 2) * wisp.sway
+      + Math.sin(progress * wisp.turns * Math.PI * 4 + wisp.offset * 6) * wisp.sway * 0.35;
+    const x = wisp.origin + curl * swayScale * lift + wisp.lean * swayScale * lift;
+    const y = CUP_Y - wisp.rise * lift;
+    const env = Math.sin(Math.PI * Math.min(1, progress));
+    const alpha = env * env * 0.26 * (1 - step * 0.1);
+    const radius = wisp.width * (0.8 + lift * 2.15) * (1 + step * 0.08);
     const haze = pen.createRadialGradient(x, y, 0, x, y, radius);
-    haze.addColorStop(0, `rgba(220, 208, 190, ${alpha})`);
-    haze.addColorStop(0.5, `rgba(196, 184, 168, ${alpha * 0.32})`);
-    haze.addColorStop(1, "rgba(176, 164, 150, 0)");
+    haze.addColorStop(0, `rgba(236, 228, 216, ${alpha})`);
+    haze.addColorStop(0.45, `rgba(214, 204, 190, ${alpha * 0.35})`);
+    haze.addColorStop(1, "rgba(196, 184, 170, 0)");
     pen.fillStyle = haze;
     pen.beginPath();
     pen.arc(x, y, radius, 0, Math.PI * 2);
