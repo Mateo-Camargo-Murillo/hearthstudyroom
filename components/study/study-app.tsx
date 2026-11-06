@@ -6,6 +6,7 @@ import Link from "next/link";
 import {
   BarChart3,
   Check,
+  ChevronDown,
   CloudRain,
   Expand,
   Focus,
@@ -96,6 +97,7 @@ export function StudyApp() {
   const [error, setError] = useState<string | null>(null);
   const [focusMode, setFocusMode] = useState(false);
   const [deskHidden, setDeskHidden] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(true);
   const [timerHidden, setTimerHidden] = useState(false);
   const [motion, setMotion] = useState<MotionChoice>("on");
   const [rain, setRain] = useState<RainChoice>("on");
@@ -172,6 +174,7 @@ export function StudyApp() {
     const stored = window.localStorage.getItem("hearth.motion");
     if (stored === "on" || stored === "off" || stored === "reduced") setMotion(stored);
     else if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) setMotion("reduced");
+    if (window.localStorage.getItem("hearth.menu") === "closed") setMenuOpen(false);
     const storedRain = window.localStorage.getItem("hearth.rain");
     if (storedRain === "off") setRain("off");
     else if (storedRain === "on" || storedRain === "light" || storedRain === "steady" || storedRain === "heavy") setRain("on");
@@ -460,6 +463,12 @@ export function StudyApp() {
     window.location.href = payload.url;
   }
 
+  function setMenu(open: boolean) {
+    setMenuOpen(open);
+    window.localStorage.setItem("hearth.menu", open ? "open" : "closed");
+    if (!open) setPanel(null);
+  }
+
   function enterFocus() {
     setFocusMode(true);
     setDeskHidden(false);
@@ -516,7 +525,7 @@ export function StudyApp() {
 
       {showDesk && (
         <div className="absolute inset-x-0 bottom-0 z-20 flex flex-col items-stretch gap-2 p-3 md:items-end md:p-5">
-          {panel && (
+          {menuOpen && panel && (
             <section className="plaque max-h-[min(52dvh,520px)] w-full overflow-auto rounded-3xl p-4 md:w-[420px]" aria-label="Study tools">
               {panel === "timer" && (
                 <div className="space-y-3">
@@ -741,6 +750,7 @@ export function StudyApp() {
             </section>
           )}
 
+          {menuOpen ? (
           <div className="flex flex-col items-stretch gap-2 md:items-end">
             <nav className="plaque flex max-w-full gap-1 overflow-x-auto rounded-3xl p-1.5" aria-label="Study controls">
               <DockButton label="Study timer" short="Timer" pressed={panel === "timer"} onClick={() => setPanel((current) => current === "timer" ? null : "timer")}><Timer className="size-5" /></DockButton>
@@ -752,6 +762,7 @@ export function StudyApp() {
               <DockButton label="Settings" short="Settings" pressed={panel === "settings"} onClick={() => setPanel((current) => current === "settings" ? null : "settings")}><Settings className="size-5" /></DockButton>
               <DockButton label={user ? "Account" : "Login"} short={user ? "Account" : "Login"} pressed={false} href={user ? "/account" : "/login"}><UserRound className="size-5" /></DockButton>
               <DockButton label="Focus mode" short="Focus" pressed={false} onClick={enterFocus}><Focus className="size-5" /></DockButton>
+              <DockButton label="Hide menu" short="Hide" pressed={false} onClick={() => setMenu(false)}><ChevronDown className="size-5" /></DockButton>
             </nav>
             <TimerPlaque
               remaining={remaining}
@@ -764,6 +775,12 @@ export function StudyApp() {
               onOpen={() => setPanel("timer")}
             />
           </div>
+          ) : (
+            <button type="button" className="plaque flex items-center gap-2 rounded-full px-4 py-2 text-sm" onClick={() => setMenu(true)} aria-expanded={false} aria-label="Show menu">
+              <span className="font-heading text-lg tabular-nums">{formatClock(remaining)}</span>
+              <span>Menu</span>
+            </button>
+          )}
         </div>
       )}
 
