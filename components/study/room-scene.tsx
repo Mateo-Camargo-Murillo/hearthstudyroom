@@ -78,7 +78,7 @@ export function RoomScene({
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/55 to-transparent" />
       {livingLibrary && <MidnightLibraryLife motion={motion} />}
       {rainyBedroom && <BedroomRain motion={motion} intensity={rain} storm={storm} />}
-      {rainyBedroom && <BedroomSteam motion={motion} active={rain !== "off"} />}
+      {rainyBedroom && <BedroomSteam motion={motion} />}
     </div>
   );
 }
