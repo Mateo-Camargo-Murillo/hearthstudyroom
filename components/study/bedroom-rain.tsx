@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import type { LifeMotion } from "@/components/study/midnight-life";
 
-export type RainIntensity = "off" | "steady" | "heavy" | "hurricane";
+export type RainIntensity = "off" | "light" | "heavy";
 
 const IMAGE_W = 1280;
 const IMAGE_H = 720;
@@ -12,9 +12,8 @@ const GLASS_RIGHT = 1276;
 const GLASS_BOTTOM = 408;
 
 const LEVELS: Record<Exclude<RainIntensity, "off">, { streaks: number; beads: number; pace: number; wind: number }> = {
-  steady: { streaks: 72, beads: 48, pace: 0.9, wind: 0.035 },
-  heavy: { streaks: 120, beads: 64, pace: 1.05, wind: 0.06 },
-  hurricane: { streaks: 220, beads: 84, pace: 1.45, wind: 0.16 },
+  light: { streaks: 26, beads: 14, pace: 0.62, wind: 0.02 },
+  heavy: { streaks: 150, beads: 72, pace: 1.45, wind: 0.1 },
 };
 
 type Drop = {
@@ -123,7 +122,7 @@ export function BedroomRain({
         }
         frames += 1;
         canvas.dataset.lifeFrames = String(frames);
-        const level = LEVELS[mode === "off" ? "steady" : mode];
+        const level = LEVELS[mode === "off" ? "light" : mode];
         const pace = level.pace * (reduced ? 0.5 : 1);
 
         pen.setTransform(1, 0, 0, 1, 0, 0);
@@ -137,7 +136,7 @@ export function BedroomRain({
         if (stormRef.current && !reduced && next !== "off" && now > nextBolt) {
           flashAge = 0;
           bolt = makeBolt();
-          const gap = next === "hurricane" ? 3200 + Math.random() * 3800 : 9000 + Math.random() * 12000;
+          const gap = 9000 + Math.random() * 12000;
           nextBolt = now + gap;
         }
         if (flashAge >= 0) {

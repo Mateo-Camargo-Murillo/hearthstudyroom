@@ -74,16 +74,13 @@ type Me = {
 };
 
 type MotionChoice = "on" | "off" | "reduced";
-type RainChoice = "on" | "off";
-type RainStyle = "steady" | "heavy" | "thunder" | "hurricane";
+type RainLevel = "none" | "light" | "heavy";
 
-function chooseRain(next: RainChoice) {
+function chooseRain(next: RainLevel) {
   window.localStorage.setItem("hearth.rain", next);
 }
 
-function chooseRainStyle(next: RainStyle) {
-  window.localStorage.setItem("hearth.rainStyle", next);
-}
+const AMBIENCE = SOUNDS.filter((sound) => sound.id !== "rain");
 
 function chooseMotion(next: MotionChoice) {
   window.localStorage.setItem("hearth.motion", next);
@@ -102,8 +99,7 @@ export function StudyApp() {
   const [timerExpanded, setTimerExpanded] = useState(false);
   const [timerHidden, setTimerHidden] = useState(false);
   const [motion, setMotion] = useState<MotionChoice>("on");
-  const [rain, setRain] = useState<RainChoice>("on");
-  const [rainStyle, setRainStyle] = useState<RainStyle>("steady");
+  const [rain, setRain] = useState<RainLevel>("light");
   const [audioState, setAudioState] = useState("none");
   const [musicId, setMusicId] = useState<MusicId>("rainy-lofi");
   const [musicOn, setMusicOn] = useState(false);
@@ -182,11 +178,10 @@ export function StudyApp() {
     if (window.localStorage.getItem("hearth.menu") === "closed") setMenuOpen(false);
     if (window.localStorage.getItem("hearth.timerDock") === "open") setTimerExpanded(true);
     const storedRain = window.localStorage.getItem("hearth.rain");
-    if (storedRain === "off") setRain("off");
-    else if (storedRain === "on" || storedRain === "light" || storedRain === "steady" || storedRain === "heavy") setRain("on");
     const storedStyle = window.localStorage.getItem("hearth.rainStyle");
-    if (storedStyle === "steady" || storedStyle === "heavy" || storedStyle === "thunder" || storedStyle === "hurricane") setRainStyle(storedStyle);
-    else if (storedRain === "heavy") setRainStyle("heavy");
+    if (storedRain === "off" || storedRain === "none") setRain("none");
+    else if (storedRain === "heavy" || storedStyle === "heavy" || storedStyle === "thunder" || storedStyle === "hurricane") setRain("heavy");
+    else if (storedRain === "light" || storedRain === "on" || storedRain === "steady" || storedStyle === "steady") setRain("light");
     const storedMusic = window.localStorage.getItem("hearth.music");
     if (isMusicId(storedMusic)) setMusicId(storedMusic);
     const storedMusicVolume = Number(window.localStorage.getItem("hearth.musicVolume"));
@@ -384,19 +379,9 @@ export function StudyApp() {
     setPrefs((current) => ({ ...current, lastRoom: next.id }));
   }
 
-  function setStoredRain(next: RainChoice) {
+  function setStoredRain(next: RainLevel) {
     setRain(next);
     chooseRain(next);
-  }
-
-  function setStoredStyle(next: RainStyle) {
-    if (!premium) {
-      setUpgrade("premium weather");
-      return;
-    }
-    setRainStyle(next);
-    chooseRainStyle(next);
-    setStoredRain("on");
   }
 
   async function chooseMusic(id: MusicId) {
@@ -554,8 +539,7 @@ export function StudyApp() {
         roomId={room.id}
         priority
         motion={motion}
-        rain={rain === "on" ? (premium && rainStyle === "hurricane" ? "hurricane" : premium && (rainStyle === "heavy" || rainStyle === "thunder") ? "heavy" : "steady") : "off"}
-        storm={rain === "on" && premium && (rainStyle === "thunder" || rainStyle === "hurricane")}
+        rain={rain === "none" ? "off" : rain}
       />
 
       {showDesk && (
@@ -582,7 +566,7 @@ export function StudyApp() {
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-end p-3 md:p-5">
           <div className="pointer-events-auto flex max-h-[calc(100dvh-5.25rem)] w-full max-w-full flex-col items-end gap-2 md:max-h-[calc(100dvh-5.75rem)] md:w-max">
           {panel && (
-            <section className="plaque min-h-0 w-[min(calc(100vw-1.5rem),28rem)] max-w-full flex-auto self-end overflow-y-auto overscroll-contain rounded-3xl p-4 md:w-[min(calc(100vw-2.5rem),28rem)]" aria-label="Study tools">
+            <section className={`plaque min-h-0 max-w-full flex-auto self-end overflow-y-auto overscroll-contain rounded-3xl p-4 ${panel === "sounds" ? "w-[min(calc(100vw-1.5rem),20rem)]" : "w-[min(calc(100vw-1.5rem),28rem)] md:w-[min(calc(100vw-2.5rem),28rem)]"}`} aria-label="Study tools">
               {panel === "timer" && (
                 <div className="space-y-3">
                   <p className="font-heading text-2xl">The clock</p>
@@ -616,85 +600,41 @@ export function StudyApp() {
               {panel === "sounds" && (
                 <div className="space-y-3">
                   <p className="font-heading text-2xl">Weather</p>
-                  <div className="space-y-2 text-sm">
-                    <p id="rain-label">Rain</p>
-                    <div role="radiogroup" aria-labelledby="rain-label" className="grid grid-cols-2 gap-1 rounded-2xl border border-[#e7c27a]/25 p-1">
-                      {(["on", "off"] as const).map((choice) => (
-                        <button
-                          key={choice}
-                          type="button"
-                          role="radio"
-                          aria-checked={rain === choice}
-                          className={`rounded-xl px-2 py-1.5 text-xs ${rain === choice ? "bg-[#e7c27a] text-[#1a120c]" : "text-[#f6efe4]/80"}`}
-                          onClick={() => setStoredRain(choice)}
-                        >
-                          {choice === "on" ? "On" : "Off"}
-                        </button>
-                      ))}
-                    </div>
+                  <div role="radiogroup" aria-label="Rain" className="grid grid-cols-3 gap-1 rounded-2xl border border-[#e7c27a]/25 p-1">
+                    {([
+                      ["none", "No Rain"],
+                      ["light", "Light Rain"],
+                      ["heavy", "Heavy Rain"],
+                    ] as const).map(([choice, label]) => (
+                      <button
+                        key={choice}
+                        type="button"
+                        role="radio"
+                        aria-checked={rain === choice}
+                        className={`rounded-xl px-2 py-2 text-xs ${rain === choice ? "bg-[#e7c27a] text-[#1a120c]" : "text-[#f6efe4]/80"}`}
+                        onClick={() => setStoredRain(choice)}
+                      >
+                        {label}
+                      </button>
+                    ))}
                   </div>
-                  <label className="block text-sm">
-                    Master
-                    <Slider className="mt-2" min={0} max={100} value={[Math.round(prefs.masterVolume * 100)]} onValueChange={(value) => setPrefs((current) => ({ ...current, masterVolume: (value[0] ?? 0) / 100 }))} aria-label="Master volume" />
-                  </label>
-                  {SOUNDS.map((sound) => {
-                    const locked = sound.premium && !premium;
-                    const on = prefs.activeSounds.includes(sound.id);
-                    return (
-                      <div key={sound.id} className="rounded-2xl border border-[#e7c27a]/20 p-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <div>
-                            <p className="text-sm font-medium">{sound.name} {locked && <Lock className="inline size-3" aria-label="Premium" />}</p>
-                            <p className="text-xs text-[#f6efe4]/65">{sound.description}</p>
-                          </div>
-                          <button className="desk-chip" onClick={() => toggleSound(sound.id)}>{on ? "On" : "Play"}</button>
-                        </div>
-                        {!locked && (
-                          <Slider
-                            className="mt-3"
-                            min={0}
-                            max={100}
-                            value={[Math.round((prefs.soundVolumes[sound.id] ?? 0.4) * 100)]}
-                            onValueChange={(value) => setPrefs((current) => ({ ...current, soundVolumes: { ...current.soundVolumes, [sound.id]: (value[0] ?? 0) / 100 } }))}
-                            aria-label={`${sound.name} volume`}
-                          />
-                        )}
-                      </div>
-                    );
-                  })}
-                  {!premium && <button className="desk-chip w-full" onClick={() => setUpgrade("the sound mixer")}>Mix more than one sound</button>}
-                  <div className="flex items-center justify-between gap-2 text-xs text-[#f6efe4]/65">
-                    <p className="flex items-center gap-1"><Volume2 className="size-3" /> Room tone, made in the browser. Nothing plays until you press play.</p>
-                    <button className="desk-chip h-8 px-2" onClick={() => setPrefs((current) => ({ ...current, masterVolume: current.masterVolume > 0.01 ? 0 : 0.7 }))} aria-label={prefs.masterVolume > 0.01 ? "Mute ambience" : "Unmute ambience"}>
-                      {prefs.masterVolume > 0.01 ? <Volume2 className="size-3.5" /> : <VolumeX className="size-3.5" />}
+                  <div className="flex items-center justify-between gap-3 text-sm">
+                    <span>Rain sound</span>
+                    <button type="button" className="desk-chip h-8" aria-pressed={prefs.activeSounds.includes("rain")} onClick={() => void toggleSound("rain")}>
+                      {prefs.activeSounds.includes("rain") ? "On" : "Off"}
                     </button>
                   </div>
-                  <p className="text-xs text-[#f6efe4]/65" data-audio-state={audioState}>
-                    {audioState === "running" ? "Sound is on." : audioState === "blocked" || audioState === "suspended" ? "The browser is holding the sound. Press play again." : "Sound is off."}
-                  </p>
-                  <div className="space-y-2 border-t border-[#e7c27a]/25 pt-3 text-sm">
-                    <p id="premium-weather-label" className="font-heading text-xl">Premium weather {!premium && <Lock className="inline size-3.5" aria-label="Premium" />}</p>
-                    <p className="text-xs text-[#f6efe4]/65">Changes the rain on the bedroom window.</p>
-                    <div role="radiogroup" aria-labelledby="premium-weather-label" className="grid grid-cols-2 gap-1">
-                      {([
-                        ["steady", "Steady Rain"],
-                        ["heavy", "Heavy Rain"],
-                        ["thunder", "Thunder Storm"],
-                        ["hurricane", "Hurricane"],
-                      ] as const).map(([choice, label]) => (
-                        <button
-                          key={choice}
-                          type="button"
-                          role="radio"
-                          aria-checked={premium && rainStyle === choice}
-                          className={`rounded-xl border px-2 py-2 text-xs ${premium && rainStyle === choice ? "border-[#e7c27a] bg-[#e7c27a] text-[#1a120c]" : "border-[#e7c27a]/25 text-[#f6efe4]/80"}`}
-                          onClick={() => setStoredStyle(choice)}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  <label className="block text-sm">
+                    Rain volume
+                    <Slider
+                      className="mt-2"
+                      min={0}
+                      max={100}
+                      value={[Math.round((prefs.soundVolumes.rain ?? 0.55) * 100)]}
+                      onValueChange={(value) => setPrefs((current) => ({ ...current, soundVolumes: { ...current.soundVolumes, rain: (value[0] ?? 0) / 100 } }))}
+                      aria-label="Rain volume"
+                    />
+                  </label>
                 </div>
               )}
               {panel === "tasks" && (
@@ -747,6 +687,45 @@ export function StudyApp() {
                         </button>
                       );
                     })}
+                  </div>
+                  <div className="space-y-2 border-t border-[#e7c27a]/25 pt-3">
+                    <p className="font-heading text-xl">Ambience</p>
+                    <p className="text-xs text-[#f6efe4]/65">Room tone, made in the browser. Nothing plays until you press play.</p>
+                    {AMBIENCE.map((sound) => {
+                      const locked = sound.premium && !premium;
+                      const on = prefs.activeSounds.includes(sound.id);
+                      return (
+                        <div key={sound.id} className="rounded-2xl border border-[#e7c27a]/20 px-3 py-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="min-w-0 truncate text-sm">{sound.name} {locked && <Lock className="inline size-3" aria-label="Premium" />}</p>
+                            <button type="button" className="desk-chip h-8 shrink-0" onClick={() => void toggleSound(sound.id)}>{on ? "On" : "Play"}</button>
+                          </div>
+                          {on && !locked && (
+                            <Slider
+                              className="mt-2"
+                              min={0}
+                              max={100}
+                              value={[Math.round((prefs.soundVolumes[sound.id] ?? 0.4) * 100)]}
+                              onValueChange={(value) => setPrefs((current) => ({ ...current, soundVolumes: { ...current.soundVolumes, [sound.id]: (value[0] ?? 0) / 100 } }))}
+                              aria-label={`${sound.name} volume`}
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
+                    {!premium && <button className="desk-chip w-full" onClick={() => setUpgrade("the sound mixer")}>Mix more than one sound</button>}
+                    <div className="flex items-center gap-2">
+                      <label className="block min-w-0 flex-1 text-sm">
+                        Ambience volume
+                        <Slider className="mt-2" min={0} max={100} value={[Math.round(prefs.masterVolume * 100)]} onValueChange={(value) => setPrefs((current) => ({ ...current, masterVolume: (value[0] ?? 0) / 100 }))} aria-label="Ambience volume" />
+                      </label>
+                      <button className="desk-chip mt-5 h-8 px-2" onClick={() => setPrefs((current) => ({ ...current, masterVolume: current.masterVolume > 0.01 ? 0 : 0.7 }))} aria-label={prefs.masterVolume > 0.01 ? "Mute ambience" : "Unmute ambience"}>
+                        {prefs.masterVolume > 0.01 ? <Volume2 className="size-3.5" /> : <VolumeX className="size-3.5" />}
+                      </button>
+                    </div>
+                    <p className="text-xs text-[#f6efe4]/65" data-audio-state={audioState}>
+                      {audioState === "running" ? "Sound is on." : audioState === "blocked" || audioState === "suspended" ? "The browser is holding the sound. Press play again." : "Sound is off."}
+                    </p>
                   </div>
                 </div>
               )}
@@ -841,7 +820,7 @@ export function StudyApp() {
               <nav className="plaque flex max-w-full items-center gap-0.5 overflow-x-auto rounded-[1.7rem] p-1" aria-label="Study controls">
                 <DockButton label="Study timer" short="Timer" pressed={panel === "timer"} onClick={() => setPanel((current) => current === "timer" ? null : "timer")}><Timer className="size-4" /></DockButton>
                 <DockButton label="Music" short="Music" pressed={musicOn || panel === "music"} onClick={() => { if (!musicOn) { void chooseMusic(musicId); setPanel("music"); return; } setPanel((current) => current === "music" ? null : "music"); }}><Music2 className="size-4" /></DockButton>
-                <DockButton label="Weather and ambience" short="Weather" pressed={panel === "sounds"} onClick={() => setPanel((current) => current === "sounds" ? null : "sounds")}><CloudRain className="size-4" /></DockButton>
+                <DockButton label="Weather" short="Weather" pressed={panel === "sounds"} onClick={() => setPanel((current) => current === "sounds" ? null : "sounds")}><CloudRain className="size-4" /></DockButton>
                 <DockButton label="Tasks" short="Tasks" pressed={panel === "tasks"} onClick={() => setPanel((current) => current === "tasks" ? null : "tasks")}><ListTodo className="size-4" /></DockButton>
                 <DockButton label="Study rooms" short="Rooms" pressed={panel === "rooms"} onClick={() => setPanel((current) => current === "rooms" ? null : "rooms")}><LayoutGrid className="size-4" /></DockButton>
                 <DockButton label="Study statistics" short="Stats" pressed={false} href="/dashboard"><BarChart3 className="size-4" /></DockButton>

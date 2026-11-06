@@ -4,6 +4,13 @@ import { BedroomSteam } from "@/components/study/bedroom-steam";
 import { MidnightLibraryLife, type LifeMotion } from "@/components/study/midnight-life";
 import { getRoom, type WeatherKind } from "@/lib/rooms";
 
+function weatherCount(kind: WeatherKind, rain: RainIntensity) {
+  if (kind !== "rain") return COUNTS[kind];
+  if (rain === "off") return 0;
+  if (rain === "heavy") return 52;
+  return 16;
+}
+
 const COUNTS: Record<WeatherKind, number> = {
   rain: 28,
   snow: 24,
@@ -18,7 +25,7 @@ export function RoomScene({
   roomId,
   priority = false,
   motion = "on",
-  rain = "steady",
+  rain = "light",
   storm = false,
 }: {
   roomId: string;
@@ -30,7 +37,8 @@ export function RoomScene({
   const room = getRoom(roomId) ?? getRoom("rainy-bedroom")!;
   const livingLibrary = room.id === "midnight-library";
   const rainyBedroom = room.id === "rainy-bedroom";
-  const bits = Array.from({ length: COUNTS[room.weather] }, (_, index) => index);
+  const bits = Array.from({ length: weatherCount(room.weather, rain) }, (_, index) => index);
+  const rainPace = room.weather === "rain" && rain === "heavy" ? 0.58 : room.weather === "rain" ? 1.35 : 1;
 
   return (
     <div className="absolute inset-0 overflow-hidden bg-[#120c09]" aria-hidden>
@@ -54,7 +62,7 @@ export function RoomScene({
             style={{
               left: `${(index * 37) % 100}%`,
               animationDelay: `${(index % 11) * 0.28}s`,
-              animationDuration: `${3.2 + (index % 6) * 0.7}s`,
+              animationDuration: `${(3.2 + (index % 6) * 0.7) * rainPace}s`,
             }}
           />
         ))}
