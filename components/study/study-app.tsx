@@ -552,7 +552,7 @@ export function StudyApp() {
                 <div className="space-y-3">
                   <p className="font-heading text-2xl">Weather</p>
                   <div className="space-y-2 text-sm">
-                    <p id="rain-label">Rain on the bedroom window</p>
+                    <p id="rain-label">Rain</p>
                     <div role="radiogroup" aria-labelledby="rain-label" className="grid grid-cols-2 gap-1 rounded-2xl border border-[#e7c27a]/25 p-1">
                       {(["on", "off"] as const).map((choice) => (
                         <button
