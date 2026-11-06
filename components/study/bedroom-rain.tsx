@@ -228,13 +228,13 @@ function makeDrop(clinging: boolean): Drop {
   return {
     x,
     y: Math.random() * GLASS_BOTTOM,
-    speed: clinging ? 12 + Math.random() * 26 : 140 + Math.random() * 150,
-    length: clinging ? 20 + Math.random() * 30 : 8 + Math.random() * 12,
-    width: clinging ? 0.45 + Math.random() * 0.45 : Math.random() > 0.85 ? 0.95 : 0.5,
+    speed: clinging ? 26 + Math.random() * 32 : 140 + Math.random() * 150,
+    length: clinging ? 7 + Math.random() * 9 : 8 + Math.random() * 12,
+    width: clinging ? 1.15 + Math.random() * 0.85 : Math.random() > 0.85 ? 0.95 : 0.5,
     impact: 50 + Math.random() * (GLASS_BOTTOM - 90),
     clinging,
     stick: Math.random() < 0.38,
-    alpha: clinging ? 0.2 + Math.random() * 0.14 : 0.22 + Math.random() * 0.16,
+    alpha: clinging ? 0.55 + Math.random() * 0.3 : 0.22 + Math.random() * 0.16,
   };
 }
 
@@ -243,17 +243,22 @@ function stepDrops(pen: CanvasRenderingContext2D, drops: Drop[], dt: number, pac
   for (const drop of drops) {
     const falling = wind > 0.08 && !drop.clinging;
     const length = drop.length * (falling ? 1.55 : 1);
-    const drift = drop.clinging ? Math.sin(drop.y * 0.08 + drop.impact) * 6 : length * wind;
-    drop.y += drop.speed * dt * pace;
-    drop.x += drop.speed * dt * pace * (drop.clinging ? wind * 0.15 : wind) + (drop.clinging ? drift * dt * 0.15 : 0);
+    const drift = drop.clinging ? Math.sin(drop.y * 0.06 + drop.impact) * 5 : length * wind;
+    const crawl = drop.clinging ? dt * (pace > 1.2 ? 1.2 : 0.95) : dt * pace;
+    drop.y += drop.speed * crawl;
+    drop.x += (drop.clinging ? drift * dt * 0.35 : drop.speed * dt * pace * wind);
     if (!drop.clinging && drop.stick && drop.y > drop.impact && drop.impact < GLASS_BOTTOM - 12) {
       drop.clinging = true;
-      drop.speed = 8 + Math.random() * 18;
-      drop.length = 18 + Math.random() * 30;
-      drop.width = 0.35 + Math.random() * 0.35;
-      drop.alpha = 0.09 + Math.random() * 0.08;
+      drop.speed = 26 + Math.random() * 32;
+      drop.length = 7 + Math.random() * 9;
+      drop.width = 1.15 + Math.random() * 0.85;
+      drop.alpha = 0.55 + Math.random() * 0.3;
     }
-    if (drop.y - drop.length > GLASS_BOTTOM || drop.x > GLASS_RIGHT || drop.x < GLASS_LEFT - 8) {
+    if (drop.clinging && drop.y > GLASS_BOTTOM) {
+      drop.x = GLASS_LEFT + Math.random() * (GLASS_RIGHT - GLASS_LEFT);
+      drop.y = -Math.random() * 24;
+      drop.speed = 26 + Math.random() * 32;
+    } else if (!drop.clinging && (drop.y - length > GLASS_BOTTOM || drop.x > GLASS_RIGHT || drop.x < GLASS_LEFT - 8)) {
       const next = makeDrop(false);
       drop.x = next.x;
       drop.y = -Math.random() * 40;
@@ -265,14 +270,29 @@ function stepDrops(pen: CanvasRenderingContext2D, drops: Drop[], dt: number, pac
       drop.stick = next.stick;
       drop.alpha = next.alpha;
     }
-    const x2 = drop.x + (drop.clinging ? drift * 0.08 : length * wind);
+    if (drop.clinging) {
+      const tail = Math.max(6, length);
+      const x2 = drop.x + drift * 0.04;
+      pen.strokeStyle = `rgba(214, 226, 236, ${drop.alpha * 0.55})`;
+      pen.lineWidth = drop.width * 0.45;
+      pen.beginPath();
+      pen.moveTo(drop.x, drop.y - tail);
+      pen.lineTo(x2, drop.y);
+      pen.stroke();
+      pen.fillStyle = `rgba(232, 240, 246, ${Math.min(0.95, drop.alpha + 0.2)})`;
+      pen.beginPath();
+      pen.ellipse(x2, drop.y, drop.width * 0.7, drop.width * 1.05, 0, 0, Math.PI * 2);
+      pen.fill();
+      continue;
+    }
+    const x2 = drop.x + length * wind;
     const y1 = drop.y - length;
     const shade = pen.createLinearGradient(drop.x, y1, x2, drop.y);
     shade.addColorStop(0, "rgba(210, 220, 230, 0)");
     shade.addColorStop(0.55, `rgba(206, 218, 228, ${drop.alpha * 0.45})`);
     shade.addColorStop(1, `rgba(220, 230, 238, ${drop.alpha})`);
     pen.strokeStyle = shade;
-    pen.lineWidth = drop.width + (drop.clinging ? 0.55 : 0.28);
+    pen.lineWidth = drop.width + 0.28;
     pen.beginPath();
     pen.moveTo(drop.x, y1);
     pen.lineTo(x2, drop.y);

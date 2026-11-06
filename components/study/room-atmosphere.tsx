@@ -79,6 +79,7 @@ export function ExteriorWeather({
     if (!view) return;
 
     const drops = spec.precip === "rain" ? seedRain(spec.openings, spec.drift === "leaves" ? 0.7 : 1) : [];
+    const beads = spec.precip === "rain" ? seedBeads(spec.openings) : [];
     const flakes = spec.precip === "snow" ? seedSnow(spec.openings) : [];
     const motes = seedMotes(spec.openings, spec.drift);
     const stars = spec.precip === "cloud" ? seedStars(spec.openings) : [];
@@ -139,7 +140,10 @@ export function ExteriorWeather({
       view.save();
       clipOpenings(view, spec.openings);
       const outdoorsReady = !maskRain || exterior || maskFailed;
-      if (outdoorsReady && pace > 0 && amount > 0 && spec.precip === "rain") drawRain(view, drops, dt * pace, amount);
+      if (outdoorsReady && pace > 0 && amount > 0 && spec.precip === "rain") {
+        drawRain(view, drops, dt * pace, amount);
+        drawBeads(view, beads, dt * pace, amount);
+      }
       if (outdoorsReady && pace > 0 && amount > 0 && spec.precip === "snow") drawSnow(view, flakes, dt * pace, amount);
       if (pace > 0 && spec.precip === "cloud") drawClouds(view, spec.openings, now / 1000, amount, pace);
       if (pace > 0 && stars.length > 0) drawStars(view, stars, now / 1000, sky);
@@ -323,6 +327,7 @@ function clipOpenings(pen: CanvasRenderingContext2D, openings: Opening[]) {
 }
 
 type RainDrop = { x: number; y: number; speed: number; length: number; home: Opening; heavy: boolean };
+type GlassBead = { x: number; y: number; speed: number; size: number; home: Opening };
 type Flake = { x: number; y: number; speed: number; drift: number; size: number; home: Opening };
 type Mote = { x: number; y: number; speed: number; sway: number; phase: number; home: Opening };
 type Star = { x: number; y: number; phase: number; size: number };
@@ -353,6 +358,49 @@ function seedRain(openings: Opening[], scale: number): RainDrop[] {
     for (let i = 0; i < count * 3; i += 1) spawn(true);
   }
   return drops;
+}
+
+function seedBeads(openings: Opening[]): GlassBead[] {
+  const beads: GlassBead[] = [];
+  for (const opening of openings) {
+    const box = openingBounds(opening);
+    const count = Math.max(8, Math.round(((box.x1 - box.x0) * (box.y1 - box.y0)) / 7000));
+    for (let i = 0; i < count; i += 1) {
+      beads.push({
+        x: box.x0 + Math.random() * (box.x1 - box.x0),
+        y: box.y0 + Math.random() * (box.y1 - box.y0),
+        speed: 22 + Math.random() * 30,
+        size: 1.05 + Math.random() * 1.25,
+        home: opening,
+      });
+    }
+  }
+  return beads;
+}
+
+function drawBeads(pen: CanvasRenderingContext2D, beads: GlassBead[], dt: number, amount: number) {
+  const heavy = amount > 0.7;
+  for (const bead of beads) {
+    if (!heavy && bead.size < 1.5 && (bead.x * 4) % 1 > 0.55) continue;
+    const box = openingBounds(bead.home);
+    bead.y += bead.speed * dt * (heavy ? 1.25 : 1);
+    bead.x += Math.sin(bead.y * 0.05 + bead.size) * 10 * dt;
+    if (bead.y > box.y1 || bead.x < box.x0 || bead.x > box.x1) {
+      bead.y = box.y0 - Math.random() * 16;
+      bead.x = box.x0 + Math.random() * (box.x1 - box.x0);
+    }
+    const tail = 6 + bead.size * 4;
+    pen.strokeStyle = `rgba(214, 226, 236, ${heavy ? 0.45 : 0.32})`;
+    pen.lineWidth = bead.size * 0.55;
+    pen.beginPath();
+    pen.moveTo(bead.x, bead.y - tail);
+    pen.lineTo(bead.x, bead.y);
+    pen.stroke();
+    pen.fillStyle = `rgba(232, 240, 246, ${heavy ? 0.85 : 0.62})`;
+    pen.beginPath();
+    pen.ellipse(bead.x, bead.y, bead.size * 0.7, bead.size * 1.05, 0, 0, Math.PI * 2);
+    pen.fill();
+  }
 }
 
 function drawRain(pen: CanvasRenderingContext2D, drops: RainDrop[], dt: number, amount: number) {
