@@ -4,7 +4,7 @@ import { DEFAULT_PREFERENCES } from "@/lib/types";
 
 describe("room ambience", () => {
   it("plays rain with the weather when nothing else is chosen", () => {
-    expect(ambienceBed("rainy-bedroom", "light")).toEqual({ id: "rain", volume: 0.6 });
+    expect(ambienceBed("rainy-bedroom", "light")).toEqual({ id: "rain", volume: 0.32 });
     expect(ambienceBed("night-cafe", "heavy")?.id).toBe("heavy-rain");
     expect(ambienceBed("midnight-library", "clear")).toBeNull();
     expect(layersFor("rainy-bedroom", "heavy", DEFAULT_PREFERENCES, false, true)[0]?.id).toBe("heavy-rain");

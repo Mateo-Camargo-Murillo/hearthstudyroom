@@ -12,7 +12,7 @@ export function ambienceBed(roomId: string, sky: SkyWeather): AmbienceLayer | nu
       if (roomId === "night-cafe") return { id: "cafe", volume: 0.46 };
       return null;
     }
-    return { id: sky === "heavy" ? "heavy-rain" : "rain", volume: sky === "heavy" ? 0.72 : 0.6 };
+    return { id: sky === "heavy" ? "heavy-rain" : "rain", volume: sky === "heavy" ? 0.4 : 0.32 };
   }
   if (spec.precip === "snow") {
     if (sky === "clear") return { id: "fireplace", volume: 0.42 };

@@ -92,7 +92,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   lastRoom: "rainy-bedroom",
   timerAutoSwitch: true,
   notificationsEnabled: false,
-  soundVolumes: { rain: 0.55, fireplace: 0.45, cafe: 0.4 },
+  soundVolumes: { rain: 0.32, fireplace: 0.45, cafe: 0.4 },
   activeSounds: [],
   timerPresets: [],
   longBreakInterval: 4,
