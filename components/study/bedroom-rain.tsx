@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { drawGlassDrop } from "@/components/study/glass-drop";
 import type { LifeMotion } from "@/components/study/midnight-life";
+import type { TimeOfDay } from "@/lib/atmosphere";
 
 export type RainIntensity = "off" | "light" | "heavy";
 
@@ -13,7 +14,7 @@ const GLASS_RIGHT = 1260;
 const GLASS_BOTTOM = 392;
 
 const LEVELS: Record<Exclude<RainIntensity, "off">, { streaks: number; beads: number; pace: number; wind: number }> = {
-  light: { streaks: 26, beads: 14, pace: 0.62, wind: 0.02 },
+  light: { streaks: 42, beads: 12, pace: 0.72, wind: 0.025 },
   // Dense, but each streak stays thin. A few beads cling to the outside of the glass.
   heavy: { streaks: 480, beads: 20, pace: 1.64, wind: 0.07 },
 };
@@ -33,19 +34,23 @@ type Drop = {
 export function BedroomRain({
   motion,
   intensity,
+  time = "night",
   storm = false,
 }: {
   motion: LifeMotion;
   intensity: RainIntensity;
+  time?: TimeOfDay;
   storm?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const motionRef = useRef(motion);
   const stormRef = useRef(storm);
   const intensityRef = useRef(intensity);
+  const timeRef = useRef(time);
   motionRef.current = motion;
   stormRef.current = storm;
   intensityRef.current = intensity;
+  timeRef.current = time;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -133,7 +138,7 @@ export function BedroomRain({
         pen.globalAlpha = 1;
         pen.clearRect(0, 0, IMAGE_W, IMAGE_H);
         pen.globalAlpha = presence;
-        stepDrops(pen, drops, dt, pace, level.wind, heavy);
+        stepDrops(pen, drops, dt, pace, level.wind, heavy, timeRef.current);
 
         let pulse = 0;
         if (stormRef.current && !reduced && next !== "off" && now > nextBolt) {
@@ -196,7 +201,7 @@ export function BedroomRain({
   return (
     <canvas
       ref={canvasRef}
-      className="pointer-events-none absolute inset-0 z-[1] mix-blend-screen"
+      className={`pointer-events-none absolute inset-0 z-[1] ${time === "night" ? "mix-blend-screen" : ""}`}
       aria-hidden
       data-life="rainy-bedroom"
       data-rain={intensity}
@@ -267,11 +272,11 @@ function makeDrop(clinging: boolean, heavy = false): Drop {
     impact: 50 + Math.random() * (GLASS_BOTTOM - 90),
     clinging,
     stick: Math.random() < 0.38,
-    alpha: clinging ? 0.38 + Math.random() * 0.22 : 0.22 + Math.random() * 0.16,
+    alpha: clinging ? 0.42 + Math.random() * 0.2 : 0.4 + Math.random() * 0.18,
   };
 }
 
-function stepDrops(pen: CanvasRenderingContext2D, drops: Drop[], dt: number, pace: number, wind: number, heavy: boolean) {
+function stepDrops(pen: CanvasRenderingContext2D, drops: Drop[], dt: number, pace: number, wind: number, heavy: boolean, time: TimeOfDay) {
   for (const drop of drops) {
     const falling = !heavy && wind > 0.08 && !drop.clinging;
     const length = drop.length * (falling ? 1.55 : 1);
@@ -317,15 +322,18 @@ function stepDrops(pen: CanvasRenderingContext2D, drops: Drop[], dt: number, pac
       continue;
     }
     if (heavy) {
-      drawSheetStreak(pen, drop.x, drop.y, length, wind, drop.width, drop.alpha);
+      drawSheetStreak(pen, drop.x, drop.y, length, wind, drop.width, drop.alpha, time);
       continue;
     }
     const x2 = drop.x + length * wind;
     const y1 = drop.y - length;
     const shade = pen.createLinearGradient(drop.x, y1, x2, drop.y);
-    shade.addColorStop(0, "rgba(210, 220, 230, 0)");
-    shade.addColorStop(0.55, `rgba(206, 218, 228, ${drop.alpha * 0.45})`);
-    shade.addColorStop(1, `rgba(220, 230, 238, ${drop.alpha})`);
+    const night = time === "night";
+    const head = night ? `rgba(226, 234, 242, ${drop.alpha})` : time === "day" ? `rgba(26, 38, 54, ${Math.min(0.82, drop.alpha + 0.12)})` : `rgba(46, 40, 52, ${Math.min(0.78, drop.alpha + 0.06)})`;
+    const mid = night ? `rgba(206, 218, 228, ${drop.alpha * 0.5})` : time === "day" ? `rgba(36, 48, 64, ${drop.alpha * 0.4})` : `rgba(64, 56, 66, ${drop.alpha * 0.4})`;
+    shade.addColorStop(0, night ? "rgba(210, 220, 230, 0)" : "rgba(20, 28, 40, 0)");
+    shade.addColorStop(0.55, mid);
+    shade.addColorStop(1, head);
     pen.strokeStyle = shade;
     pen.lineCap = "round";
     pen.lineWidth = drop.width + 0.28;
@@ -350,16 +358,19 @@ function drawSheetStreak(
   slant: number,
   width: number,
   alpha: number,
+  time: TimeOfDay,
 ) {
   const lean = slant + Math.sin(x * 0.17) * 0.015;
   const x2 = x + length * lean;
   const y1 = y - length;
   const shade = pen.createLinearGradient(x, y1, x2, y);
-  shade.addColorStop(0, "rgba(148, 166, 182, 0)");
-  shade.addColorStop(0.22, `rgba(156, 174, 190, ${alpha * 0.16})`);
-  shade.addColorStop(0.58, `rgba(178, 194, 206, ${alpha * 0.62})`);
-  shade.addColorStop(0.86, `rgba(168, 184, 198, ${alpha * 0.28})`);
-  shade.addColorStop(1, "rgba(150, 166, 182, 0)");
+  const night = time === "night";
+  const body = night ? "168, 186, 202" : time === "day" ? "24, 36, 52" : "48, 42, 56";
+  shade.addColorStop(0, `rgba(${body}, 0)`);
+  shade.addColorStop(0.22, `rgba(${body}, ${alpha * 0.2})`);
+  shade.addColorStop(0.58, `rgba(${body}, ${alpha * (night ? 0.7 : 0.85)})`);
+  shade.addColorStop(0.86, `rgba(${body}, ${alpha * 0.32})`);
+  shade.addColorStop(1, `rgba(${body}, 0)`);
   pen.strokeStyle = shade;
   pen.lineCap = "butt";
   pen.lineWidth = width;

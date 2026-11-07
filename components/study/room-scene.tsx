@@ -51,8 +51,8 @@ export function RoomScene({
           className={`object-cover object-[center_60%] ${fade ? "transition-opacity duration-700 ease-in-out" : ""} ${plate.time === shown ? "opacity-100" : "opacity-0"}`}
         />
       ))}
-      <AtmosphereTint roomId={room.id} time={time} />
-      <ExteriorWeather roomId={room.id} weather={weather} motion={motion} />
+      <AtmosphereTint roomId={room.id} time={time} plateSrc={plates.find((plate) => plate.time === shown)?.src ?? room.image} />
+      <ExteriorWeather roomId={room.id} weather={weather} motion={motion} time={light.active} plateSrc={plates.find((plate) => plate.time === shown)?.src ?? room.image} />
       {!livingLibrary && (
         <div
           className="lamp-wash pointer-events-none absolute size-40 -translate-x-1/2 -translate-y-1/2 rounded-full"
@@ -63,7 +63,7 @@ export function RoomScene({
       <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/45 to-transparent" />
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/55 to-transparent" />
       {livingLibrary && <MidnightLibraryLife motion={motion} />}
-      {rainyBedroom && <BedroomRain motion={motion} intensity={weather === "clear" ? "off" : weather} />}
+      {rainyBedroom && <BedroomRain motion={motion} intensity={weather === "clear" ? "off" : weather} time={light.active} />}
       {rainyBedroom && <BedroomSteam motion={motion} />}
       <HotDrinkSteam roomId={room.id} motion={motion} />
     </div>

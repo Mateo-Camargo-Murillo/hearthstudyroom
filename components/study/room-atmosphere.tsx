@@ -8,7 +8,7 @@ import type { LifeMotion } from "@/components/study/midnight-life";
 const IMAGE_W = 1280;
 const IMAGE_H = 720;
 
-export function AtmosphereTint({ roomId, time }: { roomId: string; time: TimeOfDay | null }) {
+export function AtmosphereTint({ roomId, time, plateSrc }: { roomId: string; time: TimeOfDay | null; plateSrc: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -18,6 +18,8 @@ export function AtmosphereTint({ roomId, time }: { roomId: string; time: TimeOfD
     if (!view) return;
     const spec = atmosphereFor(roomId);
     const light = lightFor(roomId, time);
+    let shade: HTMLCanvasElement | null = null;
+    let stopped = false;
 
     const draw = () => {
       const parent = canvas.parentElement;
@@ -26,32 +28,35 @@ export function AtmosphereTint({ roomId, time }: { roomId: string; time: TimeOfD
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.max(1, Math.floor(rect.width * dpr));
       canvas.height = Math.max(1, Math.floor(rect.height * dpr));
-      const boxW = rect.width;
-      const boxH = rect.height;
-      const scale = Math.max(boxW / IMAGE_W, boxH / IMAGE_H);
-      const offsetX = boxW * 0.5 - IMAGE_W * scale * 0.5;
-      const offsetY = boxH * 0.6 - IMAGE_H * scale * 0.6;
-      view.setTransform(dpr, 0, 0, dpr, 0, 0);
-      view.clearRect(0, 0, boxW, boxH);
-      view.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * offsetX, dpr * offsetY);
-      if (light.veil) {
-        view.fillStyle = light.veil;
-        view.fillRect(0, 0, IMAGE_W, IMAGE_H);
-      }
-      if (light.tint) {
-        view.save();
-        clipOpenings(view, spec.openings);
-        view.fillStyle = light.tint;
-        view.fillRect(0, 0, IMAGE_W, IMAGE_H);
-        view.restore();
-      }
+      const placed = coverOf(canvas);
+      view.setTransform(placed.dpr, 0, 0, placed.dpr, 0, 0);
+      view.clearRect(0, 0, placed.boxW, placed.boxH);
+      view.setTransform(placed.dpr * placed.scale, 0, 0, placed.dpr * placed.scale, placed.dpr * placed.offsetX, placed.dpr * placed.offsetY);
+      if (shade) view.drawImage(shade, 0, 0);
       canvas.dataset.time = light.active;
+      canvas.dataset.shade = shade ? "1" : "0";
     };
+
+    if (light.exteriorShade != null) {
+      const image = new Image();
+      image.src = plateSrc;
+      void image.decode().then(() => {
+        if (stopped) return;
+        shade = buildNightExterior(image, roomId, spec.openings, light.exteriorShade ?? 0.46);
+        draw();
+      }).catch(() => {
+        canvas.dataset.shade = "0";
+      });
+    }
+
     draw();
     const observer = new ResizeObserver(draw);
     if (canvas.parentElement) observer.observe(canvas.parentElement);
-    return () => observer.disconnect();
-  }, [roomId, time]);
+    return () => {
+      stopped = true;
+      observer.disconnect();
+    };
+  }, [plateSrc, roomId, time]);
 
   return <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 z-[1]" aria-hidden data-atmosphere="tint" />;
 }
@@ -60,16 +65,22 @@ export function ExteriorWeather({
   roomId,
   weather,
   motion,
+  time,
+  plateSrc,
 }: {
   roomId: string;
   weather: SkyWeather;
   motion: LifeMotion;
+  time: TimeOfDay;
+  plateSrc: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const weatherRef = useRef(weather);
   const motionRef = useRef(motion);
+  const timeRef = useRef(time);
   weatherRef.current = weather;
   motionRef.current = motion;
+  timeRef.current = time;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -79,12 +90,12 @@ export function ExteriorWeather({
     const view = canvas.getContext("2d");
     if (!view) return;
 
-    const drops = spec.precip === "rain" ? seedRain(spec.openings, spec.drift === "leaves" ? 0.7 : 1) : [];
+    const drops = spec.precip === "rain" ? seedRain(spec.openings, spec.gain) : [];
     const beads = spec.precip === "rain" ? seedBeads(spec.openings) : [];
     const flakes = spec.precip === "snow" ? seedSnow(spec.openings) : [];
+    const clouds = spec.precip === "cloud" ? seedClouds(spec.openings) : [];
     const motes = seedMotes(spec.openings, spec.drift);
     const stars = spec.precip === "cloud" ? seedStars(spec.openings) : [];
-    const maskRain = spec.precip === "rain" || spec.precip === "snow" || spec.drift !== "none";
     let exterior: HTMLCanvasElement | null = null;
     let stopped = false;
     let last = performance.now();
@@ -103,17 +114,14 @@ export function ExteriorWeather({
     const observer = new ResizeObserver(resize);
     if (canvas.parentElement) observer.observe(canvas.parentElement);
 
-    let maskFailed = false;
-    if (maskRain) {
-      const image = new Image();
-      image.src = `/rooms/${roomId}.jpg`;
-      void image.decode().then(() => {
-        if (stopped) return;
-        exterior = buildExteriorMask(image, roomId, spec.openings);
-      }).catch(() => {
-        maskFailed = true;
-      });
-    }
+    const image = new Image();
+    image.src = plateSrc;
+    void image.decode().then(() => {
+      if (stopped) return;
+      exterior = buildExteriorMask(image, roomId, spec.openings);
+    }).catch(() => {
+      exterior = null;
+    });
 
     const tick = (now: number) => {
       if (stopped) return;
@@ -128,27 +136,21 @@ export function ExteriorWeather({
       canvas.dataset.weather = sky;
       canvas.dataset.precip = spec.precip;
 
-      const boxW = Math.max(1, canvas.clientWidth);
-      const boxH = Math.max(1, canvas.clientHeight);
-      const dpr = canvas.width / boxW;
-      const scale = Math.max(boxW / IMAGE_W, boxH / IMAGE_H);
-      const offsetX = boxW * 0.5 - IMAGE_W * scale * 0.5;
-      const offsetY = boxH * 0.6 - IMAGE_H * scale * 0.6;
-      view.setTransform(dpr, 0, 0, dpr, 0, 0);
-      view.clearRect(0, 0, boxW, boxH);
-      view.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * offsetX, dpr * offsetY);
+      const placed = coverOf(canvas);
+      view.setTransform(placed.dpr, 0, 0, placed.dpr, 0, 0);
+      view.clearRect(0, 0, placed.boxW, placed.boxH);
+      view.setTransform(placed.dpr * placed.scale, 0, 0, placed.dpr * placed.scale, placed.dpr * placed.offsetX, placed.dpr * placed.offsetY);
 
       view.save();
       clipOpenings(view, spec.openings);
-      const outdoorsReady = !maskRain || exterior || maskFailed;
-      if (outdoorsReady && pace > 0 && amount > 0 && spec.precip === "rain") {
-        drawRain(view, drops, dt * pace, amount);
+      if (exterior && pace > 0 && amount > 0 && spec.precip === "rain") {
+        drawRain(view, drops, dt * pace, amount, spec.gain, timeRef.current);
         drawBeads(view, beads, dt * pace, amount);
       }
-      if (outdoorsReady && pace > 0 && amount > 0 && spec.precip === "snow") drawSnow(view, flakes, dt * pace, amount);
-      if (pace > 0 && spec.precip === "cloud") drawClouds(view, spec.openings, now / 1000, amount, pace);
-      if (pace > 0 && stars.length > 0) drawStars(view, stars, now / 1000, sky);
-      if (outdoorsReady && pace > 0 && motes.length > 0) drawMotes(view, motes, dt * pace, spec.drift, sky);
+      if (exterior && pace > 0 && amount > 0 && spec.precip === "snow") drawSnow(view, flakes, dt * pace, amount);
+      if (exterior && pace > 0 && spec.precip === "cloud") drawClouds(view, clouds, now / 1000, amount, pace, timeRef.current);
+      if (exterior && pace > 0 && stars.length > 0) drawStars(view, stars, now / 1000, sky);
+      if (exterior && pace > 0 && motes.length > 0) drawMotes(view, motes, dt * pace, spec.drift, sky);
       view.restore();
       if (exterior) {
         view.globalCompositeOperation = "destination-in";
@@ -163,7 +165,7 @@ export function ExteriorWeather({
       cancelAnimationFrame(handle);
       observer.disconnect();
     };
-  }, [roomId]);
+  }, [plateSrc, roomId]);
 
   if (roomId === "rainy-bedroom") return null;
   return <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 z-[1]" aria-hidden data-atmosphere="weather" />;
@@ -244,32 +246,43 @@ function SteamCanvas({
   return <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 z-[2]" aria-hidden data-atmosphere="steam" />;
 }
 
-function exteriorPixel(roomId: string, red: number, green: number, blue: number) {
-  const max = Math.max(red, green, blue);
-  if (red > 185 && green > 120 && blue < 110) return false;
+function coverOf(canvas: HTMLCanvasElement) {
+  const boxW = Math.max(1, canvas.clientWidth);
+  const boxH = Math.max(1, canvas.clientHeight);
+  const dpr = canvas.width / boxW;
+  const scale = Math.max(boxW / IMAGE_W, boxH / IMAGE_H);
+  const offsetX = boxW * 0.5 - IMAGE_W * scale * 0.5;
+  const offsetY = boxH * 0.6 - IMAGE_H * scale * 0.6;
+  return { boxW, boxH, dpr, scale, offsetX, offsetY };
+}
+
+/** Glass, sky, and the view outside. Lamps, curtains, frames, and the telescope stay out. */
+function keepOutdoor(roomId: string, red: number, green: number, blue: number) {
+  if (roomId === "snowy-cabin") return true;
+  if (red > 200 && green > 125 && blue < 105) return false;
+  if (roomId === "midnight-observatory") {
+    const max = Math.max(red, green, blue);
+    if (max > 155 && (blue > 80 || green > 120)) return true;
+    if (blue > red + 4 && blue > 30) return true;
+    if (red > 42 && green > 26 && red > blue + 2 && max < 175) return false;
+    return true;
+  }
+  if (roomId === "autumn-library") {
+    if (red > 150 && green > 80 && blue < 90) return false;
+    return Math.max(red, green, blue) > 78;
+  }
+  if (roomId === "night-cafe" && green > red + 16 && green > 48 && blue < 115 && red < 130) return false;
+  if (roomId === "midnight-library") {
+    if (Math.max(red, green, blue) < 26) return false;
+    if (red > blue + 28 && red > 50 && blue < 80) return false;
+  }
   if (roomId === "forest-cottage") {
-    if (red > 100 && red > blue + 18 && green > 55) return false;
-    return max > 12;
+    if (red > 168 && green > 148 && blue > 125) return false;
+    if (red > 185 && green > 110 && blue < 95) return false;
+    return green > 12 && blue > 8 && red < 165 && green + 10 >= red;
   }
-  if (roomId === "night-cafe" || roomId === "midnight-library" || roomId === "snowy-cabin") {
-    if (red > blue + 18 && red > 55) return false;
-    if (roomId === "night-cafe" && green > red + 14 && green > 32) return false;
-    return blue > 16;
-  }
-  if (roomId === "japanese-garden") {
-    if (red > 95 && red > blue + 28 && green > 50) return false;
-    return true;
-  }
-  if (roomId === "autumn-library") return (red + green + blue) / 3 > 130;
-  if (roomId === "ocean-view") {
-    if (green > red + 18 && green > 70 && blue < 170) return false;
-    if (red > blue + 28 && blue < 95 && green < 130) return false;
-    return max > 75;
-  }
-  if (roomId === "paris-apartment") {
-    if (max < 75 && red >= blue) return false;
-    return true;
-  }
+  const max = Math.max(red, green, blue);
+  if (max < 155 && red > blue + 24 && red > 58 && blue < 90 && green < red + 6 && green > 28) return false;
   return true;
 }
 
@@ -283,7 +296,6 @@ function buildExteriorMask(image: HTMLImageElement, roomId: string, openings: Op
   const source = context.getImageData(0, 0, IMAGE_W, IMAGE_H).data;
   const masked = context.createImageData(IMAGE_W, IMAGE_H);
   for (const opening of openings) {
-    if (opening.shape === "ellipse") continue;
     const box = openingBounds(opening);
     const x0 = Math.max(0, Math.floor(box.x0));
     const y0 = Math.max(0, Math.floor(box.y0));
@@ -291,8 +303,9 @@ function buildExteriorMask(image: HTMLImageElement, roomId: string, openings: Op
     const y1 = Math.min(IMAGE_H, Math.ceil(box.y1));
     for (let y = y0; y < y1; y += 1) {
       for (let x = x0; x < x1; x += 1) {
+        if (!pointInOpening(opening, x, y)) continue;
         const offset = (y * IMAGE_W + x) * 4;
-        if (!exteriorPixel(roomId, source[offset], source[offset + 1], source[offset + 2])) continue;
+        if (!keepOutdoor(roomId, source[offset], source[offset + 1], source[offset + 2])) continue;
         masked.data[offset] = 255;
         masked.data[offset + 1] = 255;
         masked.data[offset + 2] = 255;
@@ -301,8 +314,68 @@ function buildExteriorMask(image: HTMLImageElement, roomId: string, openings: Op
     }
   }
   context.putImageData(masked, 0, 0);
+  if (roomId === "forest-cottage") fillForestGaps(context, source);
   erodeExterior(context);
   return canvas;
+}
+
+/** Join the cottage view so a tree trunk does not leave a bright hole in the night grade. */
+function fillForestGaps(context: CanvasRenderingContext2D, source: Uint8ClampedArray) {
+  for (let pass = 0; pass < 3; pass += 1) {
+    const frame = context.getImageData(0, 0, IMAGE_W, IMAGE_H);
+    const pixels = frame.data;
+    const next = new Uint8ClampedArray(pixels);
+    for (let y = 1; y < IMAGE_H - 1; y += 1) {
+      for (let x = 1; x < IMAGE_W - 1; x += 1) {
+        const offset = (y * IMAGE_W + x) * 4;
+        if (pixels[offset + 3]) continue;
+        const red = source[offset];
+        const green = source[offset + 1];
+        const blue = source[offset + 2];
+        if (red > 168 && green > 148 && blue > 125) continue;
+        if (red > 185 && green > 110 && blue < 95) continue;
+        const around = pixels[offset - 4 + 3] || pixels[offset + 4 + 3] || pixels[offset - IMAGE_W * 4 + 3] || pixels[offset + IMAGE_W * 4 + 3];
+        if (!around) continue;
+        next[offset] = 255;
+        next[offset + 1] = 255;
+        next[offset + 2] = 255;
+        next[offset + 3] = 255;
+      }
+    }
+    frame.data.set(next);
+    context.putImageData(frame, 0, 0);
+  }
+}
+
+function buildNightExterior(image: HTMLImageElement, roomId: string, openings: Opening[], shade: number) {
+  const mask = buildExteriorMask(image, roomId, openings);
+  if (!mask) return null;
+  const buffer = document.createElement("canvas");
+  buffer.width = IMAGE_W;
+  buffer.height = IMAGE_H;
+  const pen = buffer.getContext("2d", { willReadFrequently: true });
+  const maskPen = mask.getContext("2d", { willReadFrequently: true });
+  if (!pen || !maskPen) return null;
+  pen.drawImage(image, 0, 0, IMAGE_W, IMAGE_H);
+  const frame = pen.getImageData(0, 0, IMAGE_W, IMAGE_H);
+  const gate = maskPen.getImageData(0, 0, IMAGE_W, IMAGE_H).data;
+  const pixels = frame.data;
+  for (let index = 0; index < pixels.length; index += 4) {
+    if (!gate[index + 3]) {
+      pixels[index + 3] = 0;
+      continue;
+    }
+    const red = pixels[index];
+    const green = pixels[index + 1];
+    const blue = pixels[index + 2];
+    if (red > 170 && green > 155 && blue < 120) continue;
+    pixels[index] = Math.round(red * shade);
+    pixels[index + 1] = Math.round(green * (shade + 0.04));
+    pixels[index + 2] = Math.round(blue * (shade + 0.1));
+    pixels[index + 3] = 255;
+  }
+  pen.putImageData(frame, 0, 0);
+  return buffer;
 }
 
 /** Pull the weather mask off mullions, sills, and leaves so a streak cannot sit inside. */
@@ -357,7 +430,7 @@ type RainDrop = {
   heavy: boolean;
 };
 type GlassBead = { x: number; y: number; speed: number; size: number; home: Opening };
-type Flake = { x: number; y: number; speed: number; drift: number; size: number; home: Opening };
+type Flake = { x: number; y: number; speed: number; drift: number; size: number; layer: 0 | 1 | 2; home: Opening };
 type Mote = { x: number; y: number; speed: number; sway: number; phase: number; home: Opening };
 type Star = { x: number; y: number; phase: number; size: number };
 
@@ -368,41 +441,50 @@ function openingBounds(opening: Opening) {
   return opening;
 }
 
-function seedRain(openings: Opening[], scale: number): RainDrop[] {
+function pointInOpening(opening: Opening, x: number, y: number) {
+  if (opening.shape !== "ellipse") return true;
+  const dx = (x - opening.cx) / opening.rx;
+  const dy = (y - opening.cy) / opening.ry;
+  return dx * dx + dy * dy <= 1;
+}
+
+function seedRain(openings: Opening[], gain: number): RainDrop[] {
   const drops: RainDrop[] = [];
+  const density = Math.min(gain, 1.25);
   for (const opening of openings) {
     const box = openingBounds(opening);
-    const count = Math.round((18 + ((box.x1 - box.x0) * (box.y1 - box.y0)) / 14000) * scale);
+    const area = Math.max(1, (box.x1 - box.x0) * (box.y1 - box.y0));
+    const lightCount = Math.round(Math.max(16, area / 2200) * density);
     const spawn = (heavy: boolean) => {
       const roll = Math.random();
-      const far = roll < 0.7;
-      const mid = roll < 0.92;
-      const inset = heavy ? 4 : 0;
+      const far = roll < 0.62;
+      const mid = roll < 0.88;
+      const inset = 3;
       drops.push({
         x: box.x0 + inset + Math.random() * Math.max(4, box.x1 - box.x0 - inset * 2),
         y: box.y0 + Math.random() * (box.y1 - box.y0),
         speed: heavy
           ? far
-            ? 260 + Math.random() * 120
+            ? 280 + Math.random() * 130
             : mid
-              ? 200 + Math.random() * 70
-              : 155 + Math.random() * 50
-          : 120 + Math.random() * 130,
+              ? 220 + Math.random() * 80
+              : 170 + Math.random() * 50
+          : 130 + Math.random() * 90,
         length: heavy
           ? far
-            ? 18 + Math.random() * 12
+            ? 22 + Math.random() * 14
             : mid
-              ? 28 + Math.random() * 12
-              : 40 + Math.random() * 16
-          : 7 + Math.random() * 10,
-        width: heavy ? (far ? 0.7 + Math.random() * 0.18 : mid ? 0.88 + Math.random() * 0.2 : 1.05 + Math.random() * 0.25) : 0.5,
-        depthAlpha: heavy ? (far ? 0.18 + Math.random() * 0.08 : mid ? 0.26 + Math.random() * 0.1 : 0.36 + Math.random() * 0.1) : 0,
+              ? 36 + Math.random() * 14
+              : 52 + Math.random() * 18
+          : 20 + Math.random() * 16,
+        width: heavy ? (far ? 0.75 : mid ? 0.95 : 1.2) : 0.85,
+        depthAlpha: heavy ? (far ? 0.42 : mid ? 0.62 : 0.82) : 0,
         home: opening,
         heavy,
       });
     };
-    for (let i = 0; i < count; i += 1) spawn(false);
-    for (let i = 0; i < Math.round(count * 3.4); i += 1) spawn(true);
+    for (let i = 0; i < lightCount; i += 1) spawn(false);
+    for (let i = 0; i < Math.round(lightCount * 3.2); i += 1) spawn(true);
   }
   return drops;
 }
@@ -444,39 +526,43 @@ function drawBeads(pen: CanvasRenderingContext2D, beads: GlassBead[], dt: number
   }
 }
 
-function drawRain(pen: CanvasRenderingContext2D, drops: RainDrop[], dt: number, amount: number) {
+function rainInk(time: TimeOfDay, alpha: number) {
+  if (time === "day") return { core: [14, 22, 34], edge: [8, 14, 22], alpha: Math.min(0.95, alpha + 0.12) };
+  if (time === "sunset") return { core: [52, 46, 58], edge: [36, 32, 42], alpha: Math.min(0.84, alpha) };
+  return { core: [232, 240, 248], edge: [186, 204, 220], alpha: Math.min(0.9, alpha) };
+}
+
+function drawRain(pen: CanvasRenderingContext2D, drops: RainDrop[], dt: number, amount: number, gain: number, time: TimeOfDay) {
   const heavy = amount > 0.7;
-  const pace = heavy ? 1.58 : 0.75 + amount;
-  const slant = heavy ? 0.05 : 0.04;
+  const pace = heavy ? 1.72 : 0.92;
+  const slant = heavy ? 0.055 : 0.035;
   for (const drop of drops) {
     if (drop.heavy && !heavy) continue;
-    if (!heavy && drop.speed > 210 && (drop.x * 10) % 1 > amount + 0.15) continue;
     const box = openingBounds(drop.home);
     drop.y += drop.speed * dt * pace;
-    drop.x += drop.speed * dt * pace * (heavy ? 0.016 : slant);
-    if (heavy) drop.x = Math.min(box.x1 - 3, Math.max(box.x0 + 3, drop.x));
-    if (drop.y - drop.length > box.y1 || drop.x > box.x1) {
-      drop.y = box.y0 - Math.random() * 30;
-      drop.x = box.x0 + (heavy ? 4 : 0) + Math.random() * Math.max(4, box.x1 - box.x0 - (heavy ? 8 : 0));
+    drop.x += drop.speed * dt * pace * slant;
+    drop.x = Math.min(box.x1 - 2, Math.max(box.x0 + 2, drop.x));
+    if (drop.y - drop.length > box.y1) {
+      drop.y = box.y0 - Math.random() * 36;
+      drop.x = box.x0 + 3 + Math.random() * Math.max(4, box.x1 - box.x0 - 6);
     }
-    const alpha = drop.heavy ? drop.depthAlpha : (0.18 + amount * 0.22) * (drop.speed > 200 ? 1 : 0.82);
+    const brightGlass = time !== "night" && gain >= 1.4;
+    const alpha = Math.min(0.94, (drop.heavy ? drop.depthAlpha : brightGlass ? 0.72 : 0.55) * Math.min(gain, 1.45));
+    const ink = rainInk(time, alpha);
     const y1 = drop.y - drop.length;
-    const lean = drop.heavy ? slant + Math.sin(drop.x * 0.13 + drop.length) * 0.028 : 0.08;
+    const lean = slant + Math.sin(drop.x * 0.11) * 0.012;
     const x2 = drop.x + drop.length * lean;
     const shade = pen.createLinearGradient(drop.x, y1, x2, drop.y);
-    if (drop.heavy) {
-      shade.addColorStop(0, "rgba(136, 154, 170, 0)");
-      shade.addColorStop(0.24, `rgba(148, 166, 182, ${alpha * 0.18})`);
-      shade.addColorStop(0.6, `rgba(166, 182, 196, ${alpha * 0.58})`);
-      shade.addColorStop(0.88, `rgba(154, 170, 184, ${alpha * 0.22})`);
-      shade.addColorStop(1, "rgba(140, 156, 172, 0)");
-    } else {
-      shade.addColorStop(0, "rgba(170, 186, 204, 0)");
-      shade.addColorStop(1, `rgba(186, 200, 214, ${alpha})`);
-    }
+    const [cr, cg, cb] = ink.core;
+    const [er, eg, eb] = ink.edge;
+    shade.addColorStop(0, `rgba(${er}, ${eg}, ${eb}, 0)`);
+    shade.addColorStop(0.18, `rgba(${cr}, ${cg}, ${cb}, ${ink.alpha * 0.55})`);
+    shade.addColorStop(0.72, `rgba(${cr}, ${cg}, ${cb}, ${ink.alpha})`);
+    shade.addColorStop(1, `rgba(${cr}, ${cg}, ${cb}, ${ink.alpha * 0.35})`);
     pen.strokeStyle = shade;
-    pen.lineCap = drop.heavy ? "butt" : "round";
-    pen.lineWidth = drop.heavy ? drop.width : 0.5;
+    pen.lineCap = "round";
+    const brightGlassWidth = time !== "night" && gain >= 1.4;
+    pen.lineWidth = time === "night" ? (drop.heavy ? drop.width : 1.05) : brightGlassWidth ? (drop.heavy ? 2.05 : 1.7) : drop.heavy ? 1.5 : 1.28;
     pen.beginPath();
     pen.moveTo(drop.x, y1);
     pen.lineTo(x2, drop.y);
@@ -488,49 +574,106 @@ function seedSnow(openings: Opening[]): Flake[] {
   const flakes: Flake[] = [];
   for (const opening of openings) {
     const box = openingBounds(opening);
-    for (let i = 0; i < 48; i += 1) {
-      flakes.push({
-        x: box.x0 + Math.random() * (box.x1 - box.x0),
-        y: box.y0 + Math.random() * (box.y1 - box.y0),
-        speed: 18 + Math.random() * 28,
-        drift: Math.random() * Math.PI * 2,
-        size: 0.6 + Math.random() * 1.1,
-        home: opening,
-      });
-    }
+    const spawn = (layer: 0 | 1 | 2, count: number) => {
+      for (let i = 0; i < count; i += 1) {
+        flakes.push({
+          x: box.x0 + Math.random() * (box.x1 - box.x0),
+          y: box.y0 + Math.random() * (box.y1 - box.y0),
+          speed: layer === 0 ? 14 + Math.random() * 10 : layer === 1 ? 26 + Math.random() * 12 : 40 + Math.random() * 16,
+          drift: Math.random() * Math.PI * 2,
+          size: layer === 0 ? 0.7 + Math.random() * 0.35 : layer === 1 ? 1.15 + Math.random() * 0.4 : 1.7 + Math.random() * 0.55,
+          layer,
+          home: opening,
+        });
+      }
+    };
+    spawn(0, 12);
+    spawn(1, 10);
+    spawn(2, 8);
   }
   return flakes;
 }
 
 function drawSnow(pen: CanvasRenderingContext2D, flakes: Flake[], dt: number, amount: number) {
+  const heavy = amount > 0.7;
   for (const flake of flakes) {
-    if (amount < 0.7 && flake.size < 0.9) continue;
+    if (!heavy && flake.layer === 2) continue;
+    if (!heavy && flake.layer === 1 && flake.drift > 4) continue;
     const box = openingBounds(flake.home);
-    flake.y += flake.speed * dt * (0.7 + amount);
-    flake.x += Math.sin(flake.drift + flake.y * 0.02) * 10 * dt;
+    flake.y += flake.speed * dt * (heavy ? 1.15 : 0.8);
+    flake.x += Math.sin(flake.drift + flake.y * 0.018) * (heavy ? 12 : 7) * dt;
+    if (flake.x < box.x0 + 2) flake.x = box.x1 - 4;
+    if (flake.x > box.x1 - 2) flake.x = box.x0 + 4;
     if (flake.y > box.y1) {
-      flake.y = box.y0 - 4;
-      flake.x = box.x0 + Math.random() * (box.x1 - box.x0);
+      flake.y = box.y0 - 6;
+      flake.x = box.x0 + 3 + Math.random() * Math.max(4, box.x1 - box.x0 - 6);
     }
-    pen.fillStyle = `rgba(226, 234, 242, ${0.28 + amount * 0.28})`;
+    const alpha = flake.layer === 0 ? 0.42 : flake.layer === 1 ? 0.68 : 0.86;
+    pen.fillStyle = `rgba(236, 242, 248, ${alpha})`;
     pen.beginPath();
     pen.arc(flake.x, flake.y, flake.size, 0, Math.PI * 2);
     pen.fill();
+    if (flake.layer > 0) {
+      pen.fillStyle = `rgba(255, 255, 255, ${alpha * 0.45})`;
+      pen.beginPath();
+      pen.arc(flake.x - flake.size * 0.2, flake.y - flake.size * 0.2, flake.size * 0.45, 0, Math.PI * 2);
+      pen.fill();
+    }
   }
 }
 
-function drawClouds(pen: CanvasRenderingContext2D, openings: Opening[], time: number, amount: number, pace: number) {
-  if (amount <= 0) return;
+type CloudPuff = { x: number; y: number; scale: number; speed: number; near: boolean; home: Opening };
+
+function seedClouds(openings: Opening[]): CloudPuff[] {
+  const puffs: CloudPuff[] = [];
   for (const opening of openings) {
-    if (opening.shape !== "ellipse") continue;
-    const wobble = Math.sin(time * 0.25 * pace) * 12;
-    const haze = pen.createRadialGradient(opening.cx + wobble, opening.cy, 20, opening.cx, opening.cy, opening.rx);
-    haze.addColorStop(0, `rgba(176, 186, 204, ${0.08 + amount * 0.22})`);
-    haze.addColorStop(1, "rgba(140, 152, 176, 0)");
-    pen.fillStyle = haze;
-    pen.beginPath();
-    pen.ellipse(opening.cx, opening.cy, opening.rx, opening.ry, 0, 0, Math.PI * 2);
-    pen.fill();
+    const box = openingBounds(opening);
+    const height = box.y1 - box.y0;
+    for (let i = 0; i < 7; i += 1) {
+      puffs.push({
+        x: box.x0 + (i + 0.4) * ((box.x1 - box.x0) / 7),
+        y: box.y0 + height * (0.12 + (i % 3) * 0.14),
+        scale: 0.85 + (i % 4) * 0.18,
+        speed: 7 + (i % 3) * 3,
+        near: i > 2,
+        home: opening,
+      });
+    }
+  }
+  return puffs;
+}
+
+function drawClouds(pen: CanvasRenderingContext2D, puffs: CloudPuff[], time: number, amount: number, pace: number, timeOfDay: TimeOfDay) {
+  if (amount <= 0) return;
+  const heavy = amount > 0.7;
+  const rgb = timeOfDay === "day" ? [255, 255, 255] : timeOfDay === "sunset" ? [236, 188, 160] : [206, 216, 230];
+  for (const puff of puffs) {
+    if (!heavy && puff.near) continue;
+    const box = openingBounds(puff.home);
+    const width = box.x1 - box.x0;
+    const travel = puff.x + time * puff.speed * pace;
+    const x = box.x0 + (((travel - box.x0) % width) + width) % width;
+    const y = puff.y + Math.sin(time * 0.12 + puff.x * 0.01) * 4;
+    const scale = puff.scale * (heavy ? 1.35 : 0.82);
+    const alpha = timeOfDay === "day" ? (heavy ? 0.88 : 0.78) : heavy ? 0.72 : 0.62;
+    const lobes = [
+      [0, 0, 1],
+      [-0.62, 0.18, 0.68],
+      [0.58, 0.14, 0.64],
+    ] as const;
+    for (const [ox, oy, size] of lobes) {
+      const cx = x + ox * 78 * scale;
+      const cy = y + oy * 26 * scale;
+      const radius = 58 * scale * size;
+      const haze = pen.createRadialGradient(cx, cy - radius * 0.15, radius * 0.08, cx, cy, radius);
+      haze.addColorStop(0, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`);
+      haze.addColorStop(0.45, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha * 0.45})`);
+      haze.addColorStop(1, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0)`);
+      pen.fillStyle = haze;
+      pen.beginPath();
+      pen.arc(cx, cy, radius, 0, Math.PI * 2);
+      pen.fill();
+    }
   }
 }
 

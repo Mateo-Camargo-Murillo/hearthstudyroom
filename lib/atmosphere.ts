@@ -12,6 +12,8 @@ export type RoomAtmosphere = {
   precip: "rain" | "snow" | "cloud";
   labels: readonly [string, string, string];
   openings: Opening[];
+  /** How strongly rain should read on this glass. Bright or narrow windows need more. */
+  gain: number;
   /** Hot drinks, in painting pixels. Steam ignores the weather. */
   steam: { x: number; y: number }[];
   /** A few leaves or fireflies that belong to this place, kept inside the opening. */
@@ -26,6 +28,7 @@ export const ATMOSPHERE: Record<string, RoomAtmosphere> = {
     precip: "rain",
     labels: RAIN_LABELS,
     openings: [{ shape: "rect", x0: 748, y0: 18, x1: 1248, y1: 408 }],
+    gain: 1,
     steam: [{ x: 838, y: 494 }],
     drift: "none",
   },
@@ -34,10 +37,11 @@ export const ATMOSPHERE: Record<string, RoomAtmosphere> = {
     precip: "rain",
     labels: RAIN_LABELS,
     openings: [
-      { shape: "rect", x0: 130, y0: 20, x1: 232, y1: 325 },
-      { shape: "rect", x0: 352, y0: 28, x1: 445, y1: 345 },
-      { shape: "rect", x0: 672, y0: 58, x1: 728, y1: 318 },
+      { shape: "rect", x0: 96, y0: 18, x1: 248, y1: 408 },
+      { shape: "rect", x0: 328, y0: 16, x1: 468, y1: 418 },
+      { shape: "rect", x0: 652, y0: 28, x1: 746, y1: 372 },
     ],
+    gain: 1.35,
     steam: [],
     drift: "none",
   },
@@ -46,9 +50,10 @@ export const ATMOSPHERE: Record<string, RoomAtmosphere> = {
     precip: "rain",
     labels: RAIN_LABELS,
     openings: [
-      { shape: "rect", x0: 862, y0: 125, x1: 920, y1: 248 },
-      { shape: "rect", x0: 1010, y0: 108, x1: 1230, y1: 325 },
+      { shape: "rect", x0: 872, y0: 52, x1: 968, y1: 348 },
+      { shape: "rect", x0: 1006, y0: 28, x1: 1232, y1: 392 },
     ],
+    gain: 1.3,
     steam: [
       { x: 468, y: 575 },
       { x: 835, y: 585 },
@@ -60,11 +65,16 @@ export const ATMOSPHERE: Record<string, RoomAtmosphere> = {
     precip: "snow",
     labels: ["Clear", "Light Snow", "Heavy Snow"],
     openings: [
-      { shape: "rect", x0: 908, y0: 175, x1: 968, y1: 340 },
-      { shape: "rect", x0: 986, y0: 175, x1: 1048, y1: 340 },
-      { shape: "rect", x0: 1074, y0: 175, x1: 1142, y1: 340 },
-      { shape: "rect", x0: 1164, y0: 178, x1: 1220, y1: 338 },
+      { shape: "rect", x0: 904, y0: 48, x1: 966, y1: 266 },
+      { shape: "rect", x0: 986, y0: 48, x1: 1048, y1: 266 },
+      { shape: "rect", x0: 1072, y0: 48, x1: 1144, y1: 266 },
+      { shape: "rect", x0: 1164, y0: 48, x1: 1254, y1: 266 },
+      { shape: "rect", x0: 904, y0: 288, x1: 966, y1: 372 },
+      { shape: "rect", x0: 986, y0: 288, x1: 1048, y1: 372 },
+      { shape: "rect", x0: 1072, y0: 288, x1: 1144, y1: 372 },
+      { shape: "rect", x0: 1164, y0: 288, x1: 1254, y1: 372 },
     ],
+    gain: 1,
     steam: [],
     drift: "none",
   },
@@ -72,7 +82,8 @@ export const ATMOSPHERE: Record<string, RoomAtmosphere> = {
     native: "night",
     precip: "rain",
     labels: RAIN_LABELS,
-    openings: [{ shape: "rect", x0: 780, y0: 78, x1: 1080, y1: 400 }],
+    openings: [{ shape: "rect", x0: 748, y0: 42, x1: 1152, y1: 448 }],
+    gain: 1.2,
     steam: [],
     drift: "leaves",
   },
@@ -81,9 +92,10 @@ export const ATMOSPHERE: Record<string, RoomAtmosphere> = {
     precip: "rain",
     labels: RAIN_LABELS,
     openings: [
-      { shape: "rect", x0: 220, y0: 88, x1: 378, y1: 295 },
-      { shape: "rect", x0: 580, y0: 78, x1: 650, y1: 280 },
+      { shape: "rect", x0: 168, y0: 48, x1: 392, y1: 420 },
+      { shape: "rect", x0: 528, y0: 44, x1: 688, y1: 400 },
     ],
+    gain: 1.4,
     steam: [],
     drift: "none",
   },
@@ -91,7 +103,8 @@ export const ATMOSPHERE: Record<string, RoomAtmosphere> = {
     native: "night",
     precip: "rain",
     labels: RAIN_LABELS,
-    openings: [{ shape: "rect", x0: 692, y0: 182, x1: 900, y1: 368 }],
+    openings: [{ shape: "rect", x0: 600, y0: 145, x1: 1060, y1: 455 }],
+    gain: 1.25,
     steam: [
       { x: 560, y: 468 },
       { x: 1100, y: 548 },
@@ -103,9 +116,10 @@ export const ATMOSPHERE: Record<string, RoomAtmosphere> = {
     precip: "rain",
     labels: RAIN_LABELS,
     openings: [
-      { shape: "rect", x0: 42, y0: 16, x1: 168, y1: 258 },
-      { shape: "rect", x0: 234, y0: 28, x1: 362, y1: 268 },
+      { shape: "rect", x0: 28, y0: 4, x1: 200, y1: 400 },
+      { shape: "rect", x0: 214, y0: 6, x1: 400, y1: 400 },
     ],
+    gain: 1.45,
     steam: [],
     drift: "leaves",
   },
@@ -114,17 +128,19 @@ export const ATMOSPHERE: Record<string, RoomAtmosphere> = {
     precip: "rain",
     labels: RAIN_LABELS,
     openings: [
-      { shape: "rect", x0: 562, y0: 52, x1: 622, y1: 250 },
-      { shape: "rect", x0: 692, y0: 44, x1: 970, y1: 340 },
+      { shape: "rect", x0: 508, y0: 36, x1: 642, y1: 348 },
+      { shape: "rect", x0: 688, y0: 28, x1: 1148, y1: 386 },
     ],
+    gain: 1.35,
     steam: [],
     drift: "none",
   },
   "midnight-observatory": {
     native: "night",
     precip: "cloud",
-    labels: ["Clear", "Light Cloud", "Heavy Cloud"],
-    openings: [{ shape: "ellipse", cx: 860, cy: 200, rx: 290, ry: 188 }],
+    openings: [{ shape: "ellipse", cx: 858, cy: 176, rx: 286, ry: 162 }],
+    labels: ["Clear", "Less Cloudy", "Very Cloudy"],
+    gain: 1,
     steam: [{ x: 196, y: 608 }],
     drift: "none",
   },
@@ -137,5 +153,7 @@ export function atmosphereFor(roomId: string) {
 export function lightFor(roomId: string, time: TimeOfDay | null) {
   const spec = atmosphereFor(roomId);
   const active = time ?? spec.native;
-  return { active, lamp: 1, shadow: 1, tint: null as string | null, veil: null as string | null };
+  // The cottage night painting is still a dusk forest. Grade only the view through the window.
+  const exteriorShade = roomId === "forest-cottage" && active === "night" ? 0.32 : null;
+  return { active, lamp: 1, shadow: 1, tint: null as string | null, veil: null as string | null, exteriorShade };
 }
