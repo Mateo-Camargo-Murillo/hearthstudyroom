@@ -124,7 +124,8 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
   prefsRef.current = prefs;
   meRef.current = me;
   const user = me?.user ?? null;
-  const premium = Boolean(me?.entitlement.premium);
+  // Open every room, sound, and timer control so the full house can be looked through.
+  const premium = true;
   const room = getRoom(prefs.lastRoom) ?? ROOMS[0];
 
   const load = useCallback(async () => {
@@ -160,7 +161,7 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
       setPrefs(withResolvedRooms(preferences));
       setTasks(nextTasks);
       setGuestSessions(sessions);
-      const config = timerConfigFor(preferences, next.entitlement.premium);
+      const config = timerConfigFor(preferences, true);
       const stored = loadTimerSnapshot<Partial<TimerSnapshot>>();
       const base = normalizeTimer(stored, config);
       const reconciled = reconcile(base, Date.now());
@@ -278,7 +279,7 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
   function startAmbience(sky = weatherRef.current) {
     const engine = getSoundEngine();
     const roomId = getRoom(prefsRef.current.lastRoom)?.id ?? "rainy-bedroom";
-    const active = layersFor(roomId, sky, prefsRef.current, Boolean(meRef.current?.entitlement.premium), ambienceEnabledRef.current);
+    const active = layersFor(roomId, sky, prefsRef.current, true, ambienceEnabledRef.current);
     if (active.length === 0) {
       engine.stop();
       setAudioState("none");
