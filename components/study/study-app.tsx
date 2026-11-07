@@ -192,8 +192,12 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
     if (storedTime === "day" || storedTime === "sunset" || storedTime === "night") setTimeOfDay(storedTime);
     const storedMusic = window.localStorage.getItem("hearth.music");
     if (isMusicId(storedMusic)) setMusicId(storedMusic);
-    const storedMusicVolume = Number(window.localStorage.getItem("hearth.musicVolume"));
-    if (Number.isFinite(storedMusicVolume)) setMusicVolume(Math.min(1, Math.max(0, storedMusicVolume)));
+    const storedMusicVolume = window.localStorage.getItem("hearth.musicVolume");
+    // Number(null) is 0, so a missing key must not mute the player.
+    if (storedMusicVolume != null && storedMusicVolume !== "") {
+      const volume = Number(storedMusicVolume);
+      if (Number.isFinite(volume)) setMusicVolume(Math.min(1, Math.max(0, volume)));
+    }
     if (window.localStorage.getItem("hearth.ambience") === "off") setAmbienceEnabled(false);
   }, []);
 
@@ -452,9 +456,11 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
       toast("The browser blocked the music. Press play again.");
       return;
     }
+    const level = musicVolume > 0.05 ? musicVolume : 0.75;
+    if (level !== musicVolume) setMusicVolume(level);
     setMusicId(id);
     setMusicOn(true);
-    engine.playMusic(id, musicVolume);
+    engine.playMusic(id, level);
     setAudioState(engine.contextState());
     window.localStorage.setItem("hearth.music", id);
   }
