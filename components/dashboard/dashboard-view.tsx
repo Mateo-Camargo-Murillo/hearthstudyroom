@@ -5,7 +5,8 @@ import Link from "next/link";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { loadGuest } from "@/lib/guest-store";
+import { loadGuest, saveGuest } from "@/lib/guest-store";
+import { computeStats } from "@/lib/stats";
 import type { Goals, StudyRoutine } from "@/lib/types";
 
 type StatsResponse = {
@@ -32,11 +33,10 @@ type StatsResponse = {
 const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export function DashboardView() {
-  const [state, setState] = useState<"loading" | "guest" | "ready" | "error">("loading");
+  const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [data, setData] = useState<StatsResponse | null>(null);
   const [goals, setGoals] = useState<Goals>({ dailyMinutes: null, weeklyMinutes: null });
   const [routine, setRoutine] = useState<StudyRoutine | null>(null);
-  const [guestMinutes, setGuestMinutes] = useState(0);
 
   useEffect(() => {
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -44,10 +44,21 @@ export function DashboardView() {
       const me = await fetch("/api/me").then((response) => response.json()) as { user: unknown; entitlement: { premium: boolean } };
       if (!me.user) {
         const guest = loadGuest();
-        const start = new Date();
-        start.setHours(0, 0, 0, 0);
-        setGuestMinutes(Math.round(guest.sessions.filter((session) => session.phase === "focus" && new Date(session.endedAt) >= start).reduce((sum, session) => sum + session.elapsedSeconds, 0) / 60));
-        setState("guest");
+        const storedGoals = window.localStorage.getItem("hearth.goals");
+        const goals = storedGoals ? (JSON.parse(storedGoals) as Goals) : { dailyMinutes: null, weeklyMinutes: null };
+        setGoals(goals);
+        setRoutine(guest.preferences.routine);
+        setData({
+          premium: true,
+          stats: computeStats({
+            sessions: guest.sessions,
+            tasks: guest.tasks,
+            goals,
+            timeZone,
+            includeAdvanced: true,
+          }),
+        });
+        setState("ready");
         return;
       }
       const [statsResponse, goalsResponse, prefsResponse] = await Promise.all([
@@ -73,6 +84,12 @@ export function DashboardView() {
   }, []);
 
   async function saveGoals() {
+    const me = await fetch("/api/me").then((response) => response.json()) as { user: unknown };
+    if (!me.user) {
+      window.localStorage.setItem("hearth.goals", JSON.stringify(goals));
+      toast("Goals saved on this browser.");
+      return;
+    }
     const response = await fetch("/api/goals", {
       method: "PUT",
       headers: { "content-type": "application/json" },
@@ -84,6 +101,13 @@ export function DashboardView() {
   }
 
   async function saveRoutine() {
+    const me = await fetch("/api/me").then((response) => response.json()) as { user: unknown };
+    if (!me.user) {
+      const guest = loadGuest();
+      saveGuest({ ...guest, preferences: { ...guest.preferences, routine } });
+      toast("Routine saved on this browser.");
+      return;
+    }
     const prefs = await fetch("/api/preferences").then((response) => response.json()) as { preferences: Record<string, unknown> };
     const response = await fetch("/api/preferences", {
       method: "PUT",
@@ -97,16 +121,6 @@ export function DashboardView() {
 
   if (state === "loading") return <p className="text-muted-foreground">Gathering the hours…</p>;
   if (state === "error") return <p>The dashboard could not be loaded.</p>;
-  if (state === "guest") {
-    return (
-      <div className="rounded-3xl border border-border bg-card p-6">
-        <h2 className="font-heading text-3xl">Today on this browser</h2>
-        <p className="mt-2 text-4xl">{guestMinutes} min</p>
-        <p className="mt-3 max-w-md text-muted-foreground">Guests keep today’s focus time on this device. Create an account to keep streaks, weekly totals, and the longer record.</p>
-        <Button className="mt-6 h-11" asChild><Link href="/signup?next=/dashboard">Create an account</Link></Button>
-      </div>
-    );
-  }
   if (!data) return null;
   const max = Math.max(30, ...data.stats.weekDays.map((day) => day.minutes));
   const today = new Date().getDay();
