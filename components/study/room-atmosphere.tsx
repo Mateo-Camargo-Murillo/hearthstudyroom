@@ -58,7 +58,7 @@ export function AtmosphereTint({ roomId, time, plateSrc }: { roomId: string; tim
     };
   }, [plateSrc, roomId, time]);
 
-  return <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 z-[1]" aria-hidden data-atmosphere="tint" />;
+  return <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 z-[1] h-full w-full" aria-hidden data-atmosphere="tint" />;
 }
 
 export function ExteriorWeather({
@@ -116,10 +116,11 @@ export function ExteriorWeather({
 
     const image = new Image();
     image.src = plateSrc;
-    void image.decode().then(() => {
+    void image.decode().then(async () => {
       if (stopped) return;
       exterior = buildExteriorMask(image, roomId, spec.openings);
-      drift = roomId === "midnight-observatory" ? buildPaintedDrift(image, spec.openings) : null;
+      drift = roomId === "midnight-observatory" ? await buildPaintedDrift(image, spec.openings) : null;
+      if (stopped) return;
       canvas.dataset.cloudDrift = drift ? drift.kind : "still";
     }).catch(() => {
       exterior = null;
@@ -150,7 +151,7 @@ export function ExteriorWeather({
         drawBeads(view, beads, dt * pace, amount);
       }
       if (exterior && pace > 0 && amount > 0 && spec.precip === "snow") drawSnow(view, flakes, dt * pace, amount);
-      if (exterior && pace > 0 && drift) drawPaintedDrift(view, drift, now / 1000, pace, sky);
+      if (exterior && drift) drawPaintedDrift(view, drift, now / 1000, pace, sky);
       if (exterior && pace > 0 && stars.length > 0 && timeRef.current === "night") drawStars(view, stars, now / 1000, sky);
       if (exterior && pace > 0 && motes.length > 0) drawMotes(view, motes, dt * pace, spec.drift, sky);
       view.restore();
@@ -170,7 +171,7 @@ export function ExteriorWeather({
   }, [plateSrc, roomId]);
 
   if (roomId === "rainy-bedroom") return null;
-  return <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 z-[1]" aria-hidden data-atmosphere="weather" />;
+  return <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 z-[1] h-full w-full" aria-hidden data-atmosphere="weather" />;
 }
 
 export function HotDrinkSteam({ roomId, motion }: { roomId: string; motion: LifeMotion }) {
@@ -245,12 +246,13 @@ function SteamCanvas({
     };
   }, [canvasRef, motionRef, roomId]);
 
-  return <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 z-[2]" aria-hidden data-atmosphere="steam" />;
+  return <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 z-[2] h-full w-full" aria-hidden data-atmosphere="steam" />;
 }
 
 function coverOf(canvas: HTMLCanvasElement) {
-  const boxW = Math.max(1, canvas.clientWidth);
-  const boxH = Math.max(1, canvas.clientHeight);
+  const rect = canvas.getBoundingClientRect();
+  const boxW = Math.max(1, rect.width);
+  const boxH = Math.max(1, rect.height);
   const dpr = canvas.width / boxW;
   const scale = Math.max(boxW / IMAGE_W, boxH / IMAGE_H);
   const offsetX = boxW * 0.5 - IMAGE_W * scale * 0.5;
@@ -261,7 +263,6 @@ function coverOf(canvas: HTMLCanvasElement) {
 /** Glass, sky, and the view outside. Lamps, curtains, frames, and the telescope stay out. */
 function keepOutdoor(roomId: string, red: number, green: number, blue: number) {
   if (roomId === "snowy-cabin") return true;
-  if (red > 200 && green > 125 && blue < 105) return false;
   if (roomId === "midnight-observatory") {
     const max = Math.max(red, green, blue);
     if (max > 155 && (blue > 80 || green > 120)) return true;
@@ -269,6 +270,7 @@ function keepOutdoor(roomId: string, red: number, green: number, blue: number) {
     if (red > 42 && green > 26 && red > blue + 2 && max < 175) return false;
     return true;
   }
+  if (red > 200 && green > 125 && blue < 105) return false;
   if (roomId === "autumn-library") {
     if (red > 150 && green > 80 && blue < 90) return false;
     return Math.max(red, green, blue) > 78;
@@ -624,24 +626,18 @@ function drawSnow(pen: CanvasRenderingContext2D, flakes: Flake[], dt: number, am
   }
 }
 
-type PaintedDrift = { cover: HTMLCanvasElement; sprite: HTMLCanvasElement; kind: "day" };
+type PaintedDrift = { cover: HTMLCanvasElement; sprite: HTMLCanvasElement; kind: "day" | "sunset" };
 
 /**
- * Cut the cumulus out of the observatory painting, hide the originals with a
- * smooth sky of the same colour, and keep the cutouts so they can slide.
- * Night is a starfield and the sunset wisps are the same colour as that sky,
- * so those two plates stay as painted. The white day cumulus can be lifted off.
+ * Lift the painted clouds off the day and sunset plates. Clear draws only the
+ * empty sky. Cloudy draws those same clouds sliding left to right. Night is a
+ * starfield, so it stays as painted.
  */
-function buildPaintedDrift(image: HTMLImageElement, openings: Opening[]): PaintedDrift | null {
+async function buildPaintedDrift(image: HTMLImageElement, openings: Opening[]): Promise<PaintedDrift | null> {
   const opening = openings.find((item) => item.shape === "ellipse");
   if (!opening || opening.shape !== "ellipse") return null;
-  const sample = document.createElement("canvas");
-  sample.width = IMAGE_W;
-  sample.height = IMAGE_H;
-  const pen = sample.getContext("2d", { willReadFrequently: true });
-  if (!pen) return null;
-  pen.drawImage(image, 0, 0, IMAGE_W, IMAGE_H);
-  const pixels = pen.getImageData(0, 0, IMAGE_W, IMAGE_H).data;
+  const pixels = readPlate(image);
+  if (!pixels) return null;
   const { cx, cy, rx, ry } = opening;
   const x0 = Math.max(0, Math.floor(cx - rx));
   const x1 = Math.min(IMAGE_W - 1, Math.ceil(cx + rx));
@@ -672,10 +668,40 @@ function buildPaintedDrift(image: HTMLImageElement, openings: Opening[]): Painte
   }
   if (lumCount < 1000 || lumSum / lumCount < 80) return null;
 
-  if (blueCount <= 8000) return null;
+  const maskPixels = blueCount > 8000 ? pixels : await readPlateSrc("/rooms/midnight-observatory-day.jpg");
+  if (!maskPixels) return null;
+  const metal = barrelMask(maskPixels, opening);
+  if (blueCount > 8000) return paintDayDrift(pixels, opening, metal, normal);
+  return paintSunsetDrift(pixels, opening, metal);
+}
+
+function readPlate(image: HTMLImageElement) {
+  const sample = document.createElement("canvas");
+  sample.width = IMAGE_W;
+  sample.height = IMAGE_H;
+  const pen = sample.getContext("2d", { willReadFrequently: true });
+  if (!pen) return null;
+  pen.drawImage(image, 0, 0, IMAGE_W, IMAGE_H);
+  return pen.getImageData(0, 0, IMAGE_W, IMAGE_H).data;
+}
+
+function readPlateSrc(src: string) {
+  const image = new Image();
+  image.src = src;
+  return image.decode().then(() => readPlate(image)).catch(() => null);
+}
+
+/** The brass telescope, taken from the day plate so the orange sunset is not treated as metal. */
+function barrelMask(pixels: Uint8ClampedArray, opening: { cx: number; cy: number; rx: number; ry: number }) {
+  const { cx, cy, rx, ry } = opening;
   const brass = new Uint8Array(IMAGE_W * IMAGE_H);
+  const x0 = Math.max(0, Math.floor(cx - rx));
+  const x1 = Math.min(IMAGE_W - 1, Math.ceil(cx + rx));
+  const y0 = Math.max(0, Math.floor(cy - ry));
+  const y1 = Math.min(IMAGE_H - 1, Math.ceil(cy + ry + 80));
   for (let y = y0; y <= y1; y += 1) {
     for (let x = x0; x <= x1; x += 1) {
+      if (y <= cy - 55 || x <= cx - 160 || x >= cx + rx + 20) continue;
       const offset = (y * IMAGE_W + x) * 4;
       const red = pixels[offset];
       const green = pixels[offset + 1];
@@ -683,8 +709,7 @@ function buildPaintedDrift(image: HTMLImageElement, openings: Opening[]): Painte
       if (isBrass(red, green, blue, (red + green + blue) / 3)) brass[y * IMAGE_W + x] = 1;
     }
   }
-  const metal = dilateMask(brass, 10, x0, y0, x1, y1);
-  return paintDayDrift(pixels, opening, metal, normal);
+  return dilateMask(brass, 12, x0, y0, x1, y1);
 }
 
 function paintDayDrift(
@@ -763,12 +788,157 @@ function paintDayDrift(
   return { cover: plateOf(cover), sprite: plateOf(sprite), kind: "day" };
 }
 
+function paintSunsetDrift(
+  pixels: Uint8ClampedArray,
+  opening: { cx: number; cy: number; rx: number; ry: number },
+  metal: Uint8Array,
+): PaintedDrift | null {
+  const { cx, cy, rx, ry } = opening;
+  const x0 = Math.max(0, Math.floor(cx - rx));
+  const x1 = Math.min(IMAGE_W - 1, Math.ceil(cx + rx));
+  const y0 = Math.max(0, Math.floor(cy - ry));
+  const y1 = Math.min(IMAGE_H - 1, Math.ceil(cy + ry));
+  const sky = new Uint8Array(IMAGE_W * IMAGE_H);
+  const rowLum: number[][] = Array.from({ length: IMAGE_H }, () => []);
+  for (let y = y0; y <= y1; y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      const nx = (x - cx) / rx;
+      const ny = (y - cy) / ry;
+      if (nx * nx + ny * ny > 1) continue;
+      const index = y * IMAGE_W + x;
+      if (metal[index]) continue;
+      const offset = index * 4;
+      const red = pixels[offset];
+      const green = pixels[offset + 1];
+      const blue = pixels[offset + 2];
+      if (red < 140 || green < 70) continue;
+      sky[index] = 1;
+      rowLum[y].push((red + green + blue) / 3);
+    }
+  }
+  const row = new Float32Array(IMAGE_H * 3);
+  const known = new Uint8Array(IMAGE_H);
+  for (let y = y0; y <= y1; y += 1) {
+    const samples = rowLum[y];
+    if (samples.length < 20) continue;
+    const sorted = [...samples].sort((a, b) => a - b);
+    const limit = sorted[Math.max(0, Math.floor(sorted.length * 0.3))];
+    let red = 0;
+    let green = 0;
+    let blue = 0;
+    let count = 0;
+    for (let x = x0; x <= x1; x += 1) {
+      const index = y * IMAGE_W + x;
+      if (!sky[index]) continue;
+      const offset = index * 4;
+      const lum = (pixels[offset] + pixels[offset + 1] + pixels[offset + 2]) / 3;
+      if (lum > limit + 0.5) continue;
+      red += pixels[offset];
+      green += pixels[offset + 1];
+      blue += pixels[offset + 2];
+      count += 1;
+    }
+    if (count < 10) continue;
+    row[y * 3] = red / count;
+    row[y * 3 + 1] = green / count;
+    row[y * 3 + 2] = blue / count;
+    known[y] = 1;
+  }
+  let previous = -1;
+  for (let y = 0; y < IMAGE_H; y += 1) {
+    if (known[y]) previous = y;
+    else if (previous >= 0) {
+      row[y * 3] = row[previous * 3];
+      row[y * 3 + 1] = row[previous * 3 + 1];
+      row[y * 3 + 2] = row[previous * 3 + 2];
+    }
+  }
+  let next = -1;
+  for (let y = IMAGE_H - 1; y >= 0; y -= 1) {
+    if (known[y]) next = y;
+    else if (next >= 0 && row[y * 3] === 0 && row[y * 3 + 2] === 0) {
+      row[y * 3] = row[next * 3];
+      row[y * 3 + 1] = row[next * 3 + 1];
+      row[y * 3 + 2] = row[next * 3 + 2];
+    }
+  }
+  for (let channel = 0; channel < 3; channel += 1) {
+    const column = new Float32Array(IMAGE_H);
+    for (let y = 0; y < IMAGE_H; y += 1) column[y] = row[y * 3 + channel];
+    const smooth = smoothColumn(column, 22);
+    for (let y = 0; y < IMAGE_H; y += 1) row[y * 3 + channel] = smooth[y];
+  }
+  const strength = new Uint8Array(IMAGE_W * IMAGE_H);
+  for (let y = y0; y <= y1; y += 1) {
+    const fitLum = (row[y * 3] + row[y * 3 + 1] + row[y * 3 + 2]) / 3;
+    for (let x = x0; x <= x1; x += 1) {
+      const index = y * IMAGE_W + x;
+      if (!sky[index]) continue;
+      const offset = index * 4;
+      const lum = (pixels[offset] + pixels[offset + 1] + pixels[offset + 2]) / 3;
+      const alpha = Math.min(1, Math.max(0, (lum - fitLum - 10) / 14));
+      if (alpha > 0.5) strength[index] = 1;
+    }
+  }
+  // Radius 2 drops the telescope's thin light streak. Wider sunset clouds survive, then grow back.
+  const body = dilateMask(erodeMask(strength, 2, x0, y0, x1, y1), 7, x0, y0, x1, y1);
+  // The painted lens flare hugs the brass. Keep it on the telescope instead of letting a copy slide across the sky.
+  const besideScope = dilateMask(metal, 28, x0, y0, x1, y1);
+  const cover = emptyPlate();
+  const sprite = emptyPlate();
+  let clouds = 0;
+  for (let y = y0; y <= y1; y += 1) {
+    const fitLum = (row[y * 3] + row[y * 3 + 1] + row[y * 3 + 2]) / 3;
+    for (let x = x0; x <= x1; x += 1) {
+      const index = y * IMAGE_W + x;
+      if (!sky[index]) continue;
+      const offset = index * 4;
+      cover.data[offset] = Math.round(row[y * 3]);
+      cover.data[offset + 1] = Math.round(row[y * 3 + 1]);
+      cover.data[offset + 2] = Math.round(row[y * 3 + 2]);
+      cover.data[offset + 3] = 255;
+      if (!body[index] || besideScope[index]) continue;
+      const lum = (pixels[offset] + pixels[offset + 1] + pixels[offset + 2]) / 3;
+      const alpha = Math.min(1, Math.max(0, (lum - fitLum - 10) / 14));
+      if (alpha <= 0.15) continue;
+      sprite.data[offset] = pixels[offset];
+      sprite.data[offset + 1] = pixels[offset + 1];
+      sprite.data[offset + 2] = pixels[offset + 2];
+      sprite.data[offset + 3] = Math.round(alpha * 255);
+      clouds += 1;
+    }
+  }
+  if (clouds < 800) return null;
+  return { cover: plateOf(cover), sprite: plateOf(sprite), kind: "sunset" };
+}
+
 function drawPaintedDrift(pen: CanvasRenderingContext2D, drift: PaintedDrift, time: number, pace: number, sky: SkyWeather) {
-  const speed = sky === "heavy" ? 34 : sky === "light" ? 22 : 13;
-  const shift = ((time * speed * pace) % IMAGE_W + IMAGE_W) % IMAGE_W;
   pen.drawImage(drift.cover, 0, 0);
+  if (sky === "clear") return;
+  const shift = pace > 0 ? ((time * 22 * pace) % IMAGE_W + IMAGE_W) % IMAGE_W : 0;
   pen.drawImage(drift.sprite, shift, 0);
-  pen.drawImage(drift.sprite, shift - IMAGE_W, 0);
+  if (shift > 0) pen.drawImage(drift.sprite, shift - IMAGE_W, 0);
+}
+
+function smoothColumn(values: Float32Array, radius: number) {
+  const out = new Float32Array(values.length);
+  const sigma = radius / 2.2;
+  const kernel: number[] = [];
+  let weight = 0;
+  for (let offset = -radius; offset <= radius; offset += 1) {
+    const sample = Math.exp(-0.5 * (offset / sigma) ** 2);
+    kernel.push(sample);
+    weight += sample;
+  }
+  for (let y = 0; y < values.length; y += 1) {
+    let sum = 0;
+    for (let offset = -radius; offset <= radius; offset += 1) {
+      const yy = Math.min(values.length - 1, Math.max(0, y + offset));
+      sum += values[yy] * kernel[offset + radius];
+    }
+    out[y] = sum / weight;
+  }
+  return out;
 }
 
 function isBrass(red: number, green: number, blue: number, lum: number) {

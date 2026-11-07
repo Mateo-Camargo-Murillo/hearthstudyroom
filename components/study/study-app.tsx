@@ -699,19 +699,25 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
                   </div>
                   <div className="space-y-1">
                     <p id="weather-label" className="text-xs text-[#f6efe4]/70">Weather</p>
-                    <div role="radiogroup" aria-labelledby="weather-label" className="grid grid-cols-3 gap-1 rounded-2xl border border-[#e7c27a]/25 p-1">
-                      {(["clear", "light", "heavy"] as const).map((choice, index) => (
-                        <button
-                          key={choice}
-                          type="button"
-                          role="radio"
-                          aria-checked={weather === choice}
-                          className={`rounded-xl px-1.5 py-2 text-xs ${weather === choice ? "bg-[#e7c27a] text-[#1a120c]" : "text-[#f6efe4]/80"}`}
-                          onClick={() => setStoredWeather(choice)}
-                        >
-                          {atmosphereFor(room.id).labels[index]}
-                        </button>
-                      ))}
+                    <div role="radiogroup" aria-labelledby="weather-label" className={`grid gap-1 rounded-2xl border border-[#e7c27a]/25 p-1 ${atmosphereFor(room.id).precip === "cloud" ? "grid-cols-2" : "grid-cols-3"}`}>
+                      {(atmosphereFor(room.id).precip === "cloud"
+                        ? ([["clear", "Clear"], ["light", "Cloudy"]] as const)
+                        : (["clear", "light", "heavy"] as const).map((choice, index) => [choice, atmosphereFor(room.id).labels[index]] as const)
+                      ).map(([choice, label]) => {
+                        const picked = atmosphereFor(room.id).precip === "cloud" ? weather !== "clear" ? "light" : "clear" : weather;
+                        return (
+                          <button
+                            key={choice}
+                            type="button"
+                            role="radio"
+                            aria-checked={picked === choice}
+                            className={`rounded-xl px-1.5 py-2 text-xs ${picked === choice ? "bg-[#e7c27a] text-[#1a120c]" : "text-[#f6efe4]/80"}`}
+                            onClick={() => setStoredWeather(choice)}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
                     </div>
                     <p className="text-xs text-[#f6efe4]/65" data-audio-state={audioState}>
                       {audioState === "running"
