@@ -93,10 +93,10 @@ export function ExteriorWeather({
     const drops = spec.precip === "rain" ? seedRain(spec.openings, spec.gain) : [];
     const beads = spec.precip === "rain" ? seedBeads(spec.openings) : [];
     const flakes = spec.precip === "snow" ? seedSnow(spec.openings) : [];
-    const clouds = spec.precip === "cloud" ? seedClouds(spec.openings) : [];
     const motes = seedMotes(spec.openings, spec.drift);
     const stars = spec.precip === "cloud" ? seedStars(spec.openings) : [];
     let exterior: HTMLCanvasElement | null = null;
+    let drift: PaintedDrift | null = null;
     let stopped = false;
     let last = performance.now();
     let frames = 0;
@@ -119,6 +119,8 @@ export function ExteriorWeather({
     void image.decode().then(() => {
       if (stopped) return;
       exterior = buildExteriorMask(image, roomId, spec.openings);
+      drift = roomId === "midnight-observatory" ? buildPaintedDrift(image, spec.openings) : null;
+      canvas.dataset.cloudDrift = drift ? drift.kind : "still";
     }).catch(() => {
       exterior = null;
     });
@@ -148,8 +150,8 @@ export function ExteriorWeather({
         drawBeads(view, beads, dt * pace, amount);
       }
       if (exterior && pace > 0 && amount > 0 && spec.precip === "snow") drawSnow(view, flakes, dt * pace, amount);
-      if (exterior && pace > 0 && spec.precip === "cloud") drawClouds(view, clouds, now / 1000, amount, pace, timeRef.current);
-      if (exterior && pace > 0 && stars.length > 0) drawStars(view, stars, now / 1000, sky);
+      if (exterior && pace > 0 && drift) drawPaintedDrift(view, drift, now / 1000, pace, sky);
+      if (exterior && pace > 0 && stars.length > 0 && timeRef.current === "night") drawStars(view, stars, now / 1000, sky);
       if (exterior && pace > 0 && motes.length > 0) drawMotes(view, motes, dt * pace, spec.drift, sky);
       view.restore();
       if (exterior) {
@@ -622,59 +624,270 @@ function drawSnow(pen: CanvasRenderingContext2D, flakes: Flake[], dt: number, am
   }
 }
 
-type CloudPuff = { x: number; y: number; scale: number; speed: number; near: boolean; home: Opening };
+type PaintedDrift = { cover: HTMLCanvasElement; sprite: HTMLCanvasElement; kind: "day" };
 
-function seedClouds(openings: Opening[]): CloudPuff[] {
-  const puffs: CloudPuff[] = [];
-  for (const opening of openings) {
-    const box = openingBounds(opening);
-    const height = box.y1 - box.y0;
-    for (let i = 0; i < 7; i += 1) {
-      puffs.push({
-        x: box.x0 + (i + 0.4) * ((box.x1 - box.x0) / 7),
-        y: box.y0 + height * (0.12 + (i % 3) * 0.14),
-        scale: 0.85 + (i % 4) * 0.18,
-        speed: 7 + (i % 3) * 3,
-        near: i > 2,
-        home: opening,
-      });
+/**
+ * Cut the cumulus out of the observatory painting, hide the originals with a
+ * smooth sky of the same colour, and keep the cutouts so they can slide.
+ * Night is a starfield and the sunset wisps are the same colour as that sky,
+ * so those two plates stay as painted. The white day cumulus can be lifted off.
+ */
+function buildPaintedDrift(image: HTMLImageElement, openings: Opening[]): PaintedDrift | null {
+  const opening = openings.find((item) => item.shape === "ellipse");
+  if (!opening || opening.shape !== "ellipse") return null;
+  const sample = document.createElement("canvas");
+  sample.width = IMAGE_W;
+  sample.height = IMAGE_H;
+  const pen = sample.getContext("2d", { willReadFrequently: true });
+  if (!pen) return null;
+  pen.drawImage(image, 0, 0, IMAGE_W, IMAGE_H);
+  const pixels = pen.getImageData(0, 0, IMAGE_W, IMAGE_H).data;
+  const { cx, cy, rx, ry } = opening;
+  const x0 = Math.max(0, Math.floor(cx - rx));
+  const x1 = Math.min(IMAGE_W - 1, Math.ceil(cx + rx));
+  const y0 = Math.max(0, Math.floor(cy - ry));
+  const y1 = Math.min(IMAGE_H - 1, Math.ceil(cy + ry));
+
+  let lumSum = 0;
+  let lumCount = 0;
+  let blueCount = 0;
+  const normal = emptyNormal(6);
+  for (let y = y0; y <= y1; y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      const nx = (x - cx) / rx;
+      const ny = (y - cy) / ry;
+      if (nx * nx + ny * ny > 1) continue;
+      const offset = (y * IMAGE_W + x) * 4;
+      const red = pixels[offset];
+      const green = pixels[offset + 1];
+      const blue = pixels[offset + 2];
+      const lum = (red + green + blue) / 3;
+      lumSum += lum;
+      lumCount += 1;
+      if (blue > red + 16 && blue > 145 && lum < 210 && red < 200 && !isBrass(red, green, blue, lum)) {
+        addSample(normal, [1, nx, ny, nx * nx, ny * ny, nx * ny], red, green, blue);
+        blueCount += 1;
+      }
     }
   }
-  return puffs;
+  if (lumCount < 1000 || lumSum / lumCount < 80) return null;
+
+  if (blueCount <= 8000) return null;
+  const brass = new Uint8Array(IMAGE_W * IMAGE_H);
+  for (let y = y0; y <= y1; y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      const offset = (y * IMAGE_W + x) * 4;
+      const red = pixels[offset];
+      const green = pixels[offset + 1];
+      const blue = pixels[offset + 2];
+      if (isBrass(red, green, blue, (red + green + blue) / 3)) brass[y * IMAGE_W + x] = 1;
+    }
+  }
+  const metal = dilateMask(brass, 10, x0, y0, x1, y1);
+  return paintDayDrift(pixels, opening, metal, normal);
 }
 
-function drawClouds(pen: CanvasRenderingContext2D, puffs: CloudPuff[], time: number, amount: number, pace: number, timeOfDay: TimeOfDay) {
-  if (amount <= 0) return;
-  const heavy = amount > 0.7;
-  const rgb = timeOfDay === "day" ? [255, 255, 255] : timeOfDay === "sunset" ? [236, 188, 160] : [206, 216, 230];
-  for (const puff of puffs) {
-    if (!heavy && puff.near) continue;
-    const box = openingBounds(puff.home);
-    const width = box.x1 - box.x0;
-    const travel = puff.x + time * puff.speed * pace;
-    const x = box.x0 + (((travel - box.x0) % width) + width) % width;
-    const y = puff.y + Math.sin(time * 0.12 + puff.x * 0.01) * 4;
-    const scale = puff.scale * (heavy ? 1.35 : 0.82);
-    const alpha = timeOfDay === "day" ? (heavy ? 0.88 : 0.78) : heavy ? 0.72 : 0.62;
-    const lobes = [
-      [0, 0, 1],
-      [-0.62, 0.18, 0.68],
-      [0.58, 0.14, 0.64],
-    ] as const;
-    for (const [ox, oy, size] of lobes) {
-      const cx = x + ox * 78 * scale;
-      const cy = y + oy * 26 * scale;
-      const radius = 58 * scale * size;
-      const haze = pen.createRadialGradient(cx, cy - radius * 0.15, radius * 0.08, cx, cy, radius);
-      haze.addColorStop(0, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`);
-      haze.addColorStop(0.45, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha * 0.45})`);
-      haze.addColorStop(1, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0)`);
-      pen.fillStyle = haze;
-      pen.beginPath();
-      pen.arc(cx, cy, radius, 0, Math.PI * 2);
-      pen.fill();
+function paintDayDrift(
+  pixels: Uint8ClampedArray,
+  opening: { cx: number; cy: number; rx: number; ry: number },
+  metal: Uint8Array,
+  normal: Normal,
+): PaintedDrift | null {
+  const coef = solveNormal(normal);
+  if (!coef) return null;
+  const { cx, cy, rx, ry } = opening;
+  const cover = emptyPlate();
+  const sprite = emptyPlate();
+  const coverData = cover.data;
+  const spriteData = sprite.data;
+  const strength = new Uint8Array(IMAGE_W * IMAGE_H);
+  const x0 = Math.max(0, Math.floor(cx - rx));
+  const x1 = Math.min(IMAGE_W - 1, Math.ceil(cx + rx));
+  const y0 = Math.max(0, Math.floor(cy - ry));
+  const y1 = Math.min(IMAGE_H - 1, Math.ceil(cy + ry));
+  for (let y = y0; y <= y1; y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      const nx = (x - cx) / rx;
+      const ny = (y - cy) / ry;
+      if (nx * nx + ny * ny > 1) continue;
+      const index = y * IMAGE_W + x;
+      if (metal[index]) continue;
+      const offset = index * 4;
+      const red = pixels[offset];
+      const green = pixels[offset + 1];
+      const blue = pixels[offset + 2];
+      const lum = (red + green + blue) / 3;
+      const pale = blue > red + 18;
+      const warm = red + 4 >= blue && green + 2 >= blue && lum > 168 && blue > 100;
+      if (pale || !warm) continue;
+      const fit = applyCoef(coef, [1, nx, ny, nx * nx, ny * ny, nx * ny]);
+      const alpha = Math.min(1, Math.max(0, (lum - (fit[0] + fit[1] + fit[2]) / 3 - 6) / 34));
+      if (alpha > 0.42) strength[index] = 1;
     }
   }
+  // A telescope glint is a thin bright line. Real cumulus survive a small erode.
+  const body = dilateMask(erodeMask(strength, 2, x0, y0, x1, y1), 14, x0, y0, x1, y1);
+  let clouds = 0;
+  for (let y = y0; y <= y1; y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      const nx = (x - cx) / rx;
+      const ny = (y - cy) / ry;
+      if (nx * nx + ny * ny > 1) continue;
+      const index = y * IMAGE_W + x;
+      if (metal[index]) continue;
+      const offset = index * 4;
+      const red = pixels[offset];
+      const green = pixels[offset + 1];
+      const blue = pixels[offset + 2];
+      const lum = (red + green + blue) / 3;
+      const fit = applyCoef(coef, [1, nx, ny, nx * nx, ny * ny, nx * ny]);
+      const pale = blue > red + 18;
+      const warm = red + 4 >= blue && green + 2 >= blue && lum > 168 && blue > 100;
+      const alpha = !pale && warm ? Math.min(1, Math.max(0, (lum - (fit[0] + fit[1] + fit[2]) / 3 - 6) / 34)) : 0;
+      const inCloud = body[index] === 1 && alpha > 0.04;
+      // Leave a thin glint where it was painted instead of letting it slide across the sky.
+      if (!inCloud && alpha > 0.35) continue;
+      coverData[offset] = fit[0];
+      coverData[offset + 1] = fit[1];
+      coverData[offset + 2] = fit[2];
+      coverData[offset + 3] = 255;
+      if (!inCloud) continue;
+      spriteData[offset] = red;
+      spriteData[offset + 1] = green;
+      spriteData[offset + 2] = blue;
+      spriteData[offset + 3] = Math.round(alpha * 255);
+      clouds += 1;
+    }
+  }
+  if (clouds < 1500) return null;
+  return { cover: plateOf(cover), sprite: plateOf(sprite), kind: "day" };
+}
+
+function drawPaintedDrift(pen: CanvasRenderingContext2D, drift: PaintedDrift, time: number, pace: number, sky: SkyWeather) {
+  const speed = sky === "heavy" ? 34 : sky === "light" ? 22 : 13;
+  const shift = ((time * speed * pace) % IMAGE_W + IMAGE_W) % IMAGE_W;
+  pen.drawImage(drift.cover, 0, 0);
+  pen.drawImage(drift.sprite, shift, 0);
+  pen.drawImage(drift.sprite, shift - IMAGE_W, 0);
+}
+
+function isBrass(red: number, green: number, blue: number, lum: number) {
+  return red > 120 && green > 70 && red > blue + 50 && green > blue + 20 && blue < 120 && lum > 40 && lum < 200 && red > green;
+}
+
+function erodeMask(source: Uint8Array, radius: number, x0: number, y0: number, x1: number, y1: number) {
+  const out = new Uint8Array(IMAGE_W * IMAGE_H);
+  const r2 = radius * radius;
+  for (let y = y0; y <= y1; y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      if (!source[y * IMAGE_W + x]) continue;
+      let keep = true;
+      for (let yy = y - radius; yy <= y + radius && keep; yy += 1) {
+        for (let xx = x - radius; xx <= x + radius; xx += 1) {
+          const dx = xx - x;
+          const dy = yy - y;
+          if (dx * dx + dy * dy > r2) continue;
+          if (yy < 0 || xx < 0 || yy >= IMAGE_H || xx >= IMAGE_W || !source[yy * IMAGE_W + xx]) {
+            keep = false;
+            break;
+          }
+        }
+      }
+      if (keep) out[y * IMAGE_W + x] = 1;
+    }
+  }
+  return out;
+}
+
+function dilateMask(source: Uint8Array, radius: number, x0: number, y0: number, x1: number, y1: number) {
+  const out = new Uint8Array(source);
+  const r2 = radius * radius;
+  for (let y = y0; y <= y1; y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      if (!source[y * IMAGE_W + x]) continue;
+      const yy0 = Math.max(0, y - radius);
+      const yy1 = Math.min(IMAGE_H - 1, y + radius);
+      const xx0 = Math.max(0, x - radius);
+      const xx1 = Math.min(IMAGE_W - 1, x + radius);
+      for (let yy = yy0; yy <= yy1; yy += 1) {
+        const dy = yy - y;
+        for (let xx = xx0; xx <= xx1; xx += 1) {
+          const dx = xx - x;
+          if (dx * dx + dy * dy <= r2) out[yy * IMAGE_W + xx] = 1;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+type Normal = { ata: number[][]; atb: number[][] };
+
+function emptyNormal(size: number): Normal {
+  return {
+    ata: Array.from({ length: size }, () => Array.from({ length: size }, () => 0)),
+    atb: Array.from({ length: 3 }, () => Array.from({ length: size }, () => 0)),
+  };
+}
+
+function addSample(normal: Normal, features: number[], red: number, green: number, blue: number) {
+  const color = [red, green, blue];
+  for (let row = 0; row < features.length; row += 1) {
+    for (let col = 0; col < features.length; col += 1) normal.ata[row][col] += features[row] * features[col];
+    for (let channel = 0; channel < 3; channel += 1) normal.atb[channel][row] += features[row] * color[channel];
+  }
+}
+
+function solveNormal(normal: Normal) {
+  const solved = normal.atb.map((column) => solveLinear(normal.ata, column));
+  if (solved.some((column) => column == null)) return null;
+  return solved as number[][];
+}
+
+function solveLinear(matrix: number[][], target: number[]) {
+  const size = target.length;
+  const rows = matrix.map((row, index) => [...row, target[index]]);
+  for (let col = 0; col < size; col += 1) {
+    let pivot = col;
+    for (let row = col + 1; row < size; row += 1) {
+      if (Math.abs(rows[row][col]) > Math.abs(rows[pivot][col])) pivot = row;
+    }
+    if (Math.abs(rows[pivot][col]) < 1e-6) return null;
+    if (pivot !== col) {
+      const swap = rows[col];
+      rows[col] = rows[pivot];
+      rows[pivot] = swap;
+    }
+    const scale = rows[col][col];
+    for (let entry = col; entry <= size; entry += 1) rows[col][entry] /= scale;
+    for (let row = 0; row < size; row += 1) {
+      if (row === col) continue;
+      const factor = rows[row][col];
+      for (let entry = col; entry <= size; entry += 1) rows[row][entry] -= factor * rows[col][entry];
+    }
+  }
+  return rows.map((row) => row[size]);
+}
+
+function applyCoef(coef: number[][], features: number[]) {
+  return coef.map((channel) => {
+    let value = 0;
+    for (let i = 0; i < features.length; i += 1) value += channel[i] * features[i];
+    return Math.max(0, Math.min(255, Math.round(value)));
+  });
+}
+
+function emptyPlate() {
+  return new ImageData(IMAGE_W, IMAGE_H);
+}
+
+function plateOf(data: ImageData) {
+  const canvas = document.createElement("canvas");
+  canvas.width = IMAGE_W;
+  canvas.height = IMAGE_H;
+  const pen = canvas.getContext("2d");
+  pen?.putImageData(data, 0, 0);
+  return canvas;
 }
 
 function seedStars(openings: Opening[]): Star[] {
