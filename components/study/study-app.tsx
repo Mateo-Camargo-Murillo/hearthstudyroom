@@ -268,6 +268,8 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
   ambienceEnabledRef.current = ambienceEnabled;
   const weatherRef = useRef(weather);
   weatherRef.current = weather;
+  const musicOnRef = useRef(musicOn);
+  musicOnRef.current = musicOn;
 
   function startAmbience(sky = weatherRef.current) {
     const engine = getSoundEngine();
@@ -279,7 +281,8 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
       return;
     }
     void engine.resume().then(() => {
-      engine.sync(active, prefsRef.current.masterVolume);
+      const ducked = musicOnRef.current ? prefsRef.current.masterVolume * 0.45 : prefsRef.current.masterVolume;
+      engine.sync(active, ducked);
       setAudioState(engine.contextState());
     }).catch(() => setAudioState(engine.contextState() === "running" ? "running" : "suspended"));
   }
@@ -324,9 +327,13 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
     const engine = getSoundEngine();
     if (!musicOn) {
       engine.stopMusic();
+      if (engine.contextState() === "running") startAmbience();
       return;
     }
-    engine.playMusic(musicId, musicVolume);
+    if (engine.contextState() === "running") {
+      engine.playMusic(musicId, musicVolume);
+      startAmbience();
+    }
   }, [ready, musicOn, musicId, musicVolume]);
 
   useEffect(() => () => getSoundEngine().stopMusic(), []);

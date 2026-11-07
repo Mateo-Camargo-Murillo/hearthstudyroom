@@ -123,11 +123,9 @@ export class SoundEngine {
     if (this.musicGain) return this.musicGain;
     const gain = context.createGain();
     gain.gain.value = 0.0001;
-    const filter = context.createBiquadFilter();
-    filter.type = "lowpass";
-    filter.frequency.value = 2200;
-    gain.connect(filter);
-    filter.connect(context.destination);
+    // Keep the bus open. A lowpass here was removing the hats, so the loop
+    // sounded like a few faint notes and then nothing.
+    gain.connect(context.destination);
     this.musicGain = gain;
     return gain;
   }

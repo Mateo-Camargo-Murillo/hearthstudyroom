@@ -199,20 +199,20 @@ export function startPiece(context: AudioContext, destination: AudioNode, id: Mu
 export const MUSIC_IDS = MUSIC_PIECES.map((piece) => piece.id);
 
 function playEvent(context: AudioContext, destination: AudioNode, noise: AudioBuffer, time: number, event: MusicEvent, pattern: Pattern) {
-  if (event.kind === "kick") drum(context, destination, time, 150, 46, 0.22, 0.16);
+  if (event.kind === "kick") drum(context, destination, time, 150, 46, 0.42, 0.18);
   if (event.kind === "snare") {
-    drum(context, destination, time, 180, 120, 0.08, 0.12);
-    noiseHit(context, destination, noise, time, 1800, 0.06, 0.09);
+    drum(context, destination, time, 180, 120, 0.16, 0.14);
+    noiseHit(context, destination, noise, time, 1800, 0.12, 0.1);
   }
-  if (event.kind === "hat") noiseHit(context, destination, noise, time, 7000, pattern.hat === "xxxxxxxx" ? 0.025 : 0.045, 0.04);
+  if (event.kind === "hat") noiseHit(context, destination, noise, time, 6000, pattern.hat === "xxxxxxxx" ? 0.05 : 0.08, 0.05);
   if (event.kind === "chord" && event.midis) {
-    for (const midi of event.midis) tone(context, destination, time, midi, 0.7, 0.045, "triangle");
+    for (const midi of event.midis) tone(context, destination, time, midi, 2.2, 0.1, "triangle");
   }
   if (event.kind === "pad" && event.midis) {
-    for (const midi of event.midis) tone(context, destination, time, midi, 60 / pattern.bpm * 3.2, 0.03, "sine");
+    for (const midi of event.midis) tone(context, destination, time, midi, 60 / pattern.bpm * 3.2, 0.07, "sine");
   }
-  if (event.kind === "bass" && event.midi != null) tone(context, destination, time, event.midi, 0.35, 0.08, "sine");
-  if (event.kind === "note" && event.midi != null) tone(context, destination, time, event.midi, 0.9, 0.05, "triangle");
+  if (event.kind === "bass" && event.midi != null) tone(context, destination, time, event.midi, 0.45, 0.16, "sine");
+  if (event.kind === "note" && event.midi != null) tone(context, destination, time, event.midi, 1.1, 0.1, "triangle");
 }
 
 function tone(context: AudioContext, destination: AudioNode, time: number, midi: number, duration: number, peak: number, type: OscillatorType) {
@@ -223,8 +223,11 @@ function tone(context: AudioContext, destination: AudioNode, time: number, midi:
   filter.type = "lowpass";
   filter.frequency.setValueAtTime(type === "sine" ? 900 : 1600, time);
   const gain = context.createGain();
+  const attack = Math.min(0.04, duration * 0.2);
+  const body = time + Math.max(attack + 0.05, duration * 0.72);
   gain.gain.setValueAtTime(0.0001, time);
-  gain.gain.exponentialRampToValueAtTime(peak, time + Math.min(0.08, duration * 0.25));
+  gain.gain.exponentialRampToValueAtTime(peak, time + attack);
+  gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, peak * 0.72), body);
   gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
   osc.connect(filter);
   filter.connect(gain);
