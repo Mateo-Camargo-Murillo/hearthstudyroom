@@ -725,9 +725,9 @@ function seedLibraryRain(): LibraryDrop[] {
         home: opening,
       });
     };
-    const lightCount = Math.max(18, Math.round(area / 820));
+    const lightCount = Math.max(22, Math.round(area / 680));
     for (let i = 0; i < lightCount; i += 1) spawn(false);
-    for (let i = 0; i < Math.round(lightCount * 2.15); i += 1) spawn(true);
+    for (let i = 0; i < Math.round(lightCount * 2.45); i += 1) spawn(true);
   }
   return drops;
 }
