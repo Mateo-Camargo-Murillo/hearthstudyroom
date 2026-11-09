@@ -92,6 +92,7 @@ export function ExteriorWeather({
 
     const library = roomId === "midnight-library";
     const cafe = roomId === "night-cafe";
+    const cabin = roomId === "snowy-cabin";
     const softRain = library || cafe;
     const drops = spec.precip === "rain" && !softRain ? seedRain(spec.openings, spec.gain) : [];
     const beads = spec.precip === "rain" && !softRain ? seedBeads(spec.openings) : [];
@@ -102,6 +103,7 @@ export function ExteriorWeather({
     const stars = spec.precip === "cloud" ? seedStars(spec.openings) : [];
     let exterior: HTMLCanvasElement | null = null;
     let drift: PaintedDrift | null = null;
+    let snowLevel = weatherRef.current === "heavy" ? 1 : weatherRef.current === "light" ? 0.42 : 0;
     let stopped = false;
     let last = performance.now();
     let frames = 0;
@@ -123,7 +125,13 @@ export function ExteriorWeather({
     image.src = plateSrc;
     void image.decode().then(async () => {
       if (stopped) return;
-      exterior = library ? await buildLibraryExterior(image) : cafe ? await buildCafeExterior(image) : buildExteriorMask(image, roomId, spec.openings);
+      exterior = library
+        ? await buildLibraryExterior(image)
+        : cafe
+          ? await buildCafeExterior(image)
+          : cabin
+            ? await buildCabinExterior(image)
+            : buildExteriorMask(image, roomId, spec.openings);
       drift = roomId === "midnight-observatory" ? await buildPaintedDrift(image, spec.openings) : null;
       if (stopped) return;
       canvas.dataset.cloudDrift = drift ? drift.kind : "still";
@@ -160,7 +168,10 @@ export function ExteriorWeather({
           drawBeads(view, beads, dt * pace, amount);
         }
       }
-      if (exterior && pace > 0 && amount > 0 && spec.precip === "snow") drawSnow(view, flakes, dt * pace, amount);
+      if (exterior && spec.precip === "snow") {
+        snowLevel += (amount - snowLevel) * Math.min(1, dt * 2.2);
+        if (snowLevel > 0.02 && pace > 0) drawSnow(view, flakes, dt * pace, snowLevel, now / 1000);
+      }
       if (exterior && drift) drawPaintedDrift(view, drift, now / 1000, pace, sky);
       if (exterior && pace > 0 && stars.length > 0 && timeRef.current === "night") drawStars(view, stars, now / 1000, sky);
       if (exterior && pace > 0 && motes.length > 0) drawMotes(view, motes, dt * pace, spec.drift, sky);
@@ -444,7 +455,18 @@ type RainDrop = {
   heavy: boolean;
 };
 type GlassBead = { x: number; y: number; speed: number; size: number; home: Opening };
-type Flake = { x: number; y: number; speed: number; drift: number; size: number; layer: 0 | 1 | 2; home: Opening };
+type Flake = {
+  x: number;
+  y: number;
+  speed: number;
+  sway: number;
+  phase: number;
+  tilt: number;
+  size: number;
+  alpha: number;
+  heavyOnly: boolean;
+  home: Opening;
+};
 type Mote = { x: number; y: number; speed: number; sway: number; phase: number; home: Opening };
 type Star = { x: number; y: number; phase: number; size: number };
 
@@ -935,55 +957,123 @@ function drawLibraryBeads(pen: CanvasRenderingContext2D, beads: LibraryBead[], d
   }
 }
 
+/** The cabin panes, taken from the night plate so the mullions, sill, and curtain stay indoors. */
+async function buildCabinExterior(image: HTMLImageElement) {
+  const src = image.currentSrc || image.src;
+  const pixels = src.includes("snowy-cabin-day") || src.includes("snowy-cabin-sunset")
+    ? await readPlateSrc("/rooms/snowy-cabin.jpg")
+    : readPlate(image);
+  if (!pixels) return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = IMAGE_W;
+  canvas.height = IMAGE_H;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) return null;
+  const masked = context.createImageData(IMAGE_W, IMAGE_H);
+  const glass = cabinGlass(pixels);
+  for (let index = 0; index < glass.length; index += 1) {
+    if (!glass[index]) continue;
+    const offset = index * 4;
+    masked.data[offset] = 255;
+    masked.data[offset + 1] = 255;
+    masked.data[offset + 2] = 255;
+    masked.data[offset + 3] = 255;
+  }
+  context.putImageData(masked, 0, 0);
+  return canvas;
+}
+
+function cabinGlass(pixels: Uint8ClampedArray) {
+  const glass = new Uint8Array(IMAGE_W * IMAGE_H);
+  const woodAt = (index: number) => {
+    const offset = index * 4;
+    const red = pixels[offset];
+    const green = pixels[offset + 1];
+    const blue = pixels[offset + 2];
+    return red > blue + 6 && blue < 58 && red > 18 && green < red + 16;
+  };
+  for (const opening of atmosphereFor("snowy-cabin").openings) {
+    if (opening.shape !== "rect") continue;
+    const x0 = Math.max(1, Math.floor(opening.x0));
+    const y0 = Math.max(1, Math.floor(opening.y0));
+    const x1 = Math.min(IMAGE_W - 1, Math.ceil(opening.x1));
+    const y1 = Math.min(IMAGE_H - 1, Math.ceil(opening.y1));
+    for (let y = y0; y < y1; y += 1) {
+      for (let x = x0; x < x1; x += 1) {
+        const index = y * IMAGE_W + x;
+        if (woodAt(index)) continue;
+        glass[index] = 1;
+      }
+    }
+  }
+  const tight = new Uint8Array(glass);
+  for (let y = 1; y < IMAGE_H - 1; y += 1) {
+    for (let x = 1; x < IMAGE_W - 1; x += 1) {
+      const index = y * IMAGE_W + x;
+      if (!glass[index]) continue;
+      const neighbors = [index - 1, index + 1, index - IMAGE_W, index + IMAGE_W];
+      for (const next of neighbors) {
+        if (glass[next] || !woodAt(next)) continue;
+        tight[index] = 0;
+        break;
+      }
+    }
+  }
+  return tight;
+}
+
 function seedSnow(openings: Opening[]): Flake[] {
   const flakes: Flake[] = [];
   for (const opening of openings) {
     const box = openingBounds(opening);
-    const spawn = (layer: 0 | 1 | 2, count: number) => {
-      for (let i = 0; i < count; i += 1) {
-        flakes.push({
-          x: box.x0 + Math.random() * (box.x1 - box.x0),
-          y: box.y0 + Math.random() * (box.y1 - box.y0),
-          speed: layer === 0 ? 14 + Math.random() * 10 : layer === 1 ? 26 + Math.random() * 12 : 40 + Math.random() * 16,
-          drift: Math.random() * Math.PI * 2,
-          size: layer === 0 ? 0.7 + Math.random() * 0.35 : layer === 1 ? 1.15 + Math.random() * 0.4 : 1.7 + Math.random() * 0.55,
-          layer,
-          home: opening,
-        });
-      }
+    const width = box.x1 - box.x0;
+    const height = box.y1 - box.y0;
+    const area = width * height;
+    const spawn = (heavyOnly: boolean) => {
+      const roll = Math.random();
+      const far = roll < (heavyOnly ? 0.55 : 0.4);
+      const mid = roll < (heavyOnly ? 0.86 : 0.78);
+      flakes.push({
+        x: box.x0 + 3 + Math.random() * Math.max(4, width - 6),
+        y: box.y0 + Math.random() * height,
+        speed: far ? 22 + Math.random() * 14 : mid ? 36 + Math.random() * 18 : 52 + Math.random() * 22,
+        sway: 8 + Math.random() * 12,
+        phase: Math.random() * Math.PI * 2,
+        tilt: -0.4 + Math.random() * 0.8,
+        size: far ? 0.65 + Math.random() * 0.4 : mid ? 0.95 + Math.random() * 0.45 : 1.3 + Math.random() * 0.5,
+        alpha: far ? 0.26 + Math.random() * 0.12 : mid ? 0.34 + Math.random() * 0.12 : 0.42 + Math.random() * 0.12,
+        heavyOnly,
+        home: opening,
+      });
     };
-    spawn(0, 12);
-    spawn(1, 10);
-    spawn(2, 8);
+    const lightCount = Math.max(8, Math.round(area / 900));
+    for (let i = 0; i < lightCount; i += 1) spawn(false);
+    for (let i = 0; i < Math.round(lightCount * 2.4); i += 1) spawn(true);
   }
   return flakes;
 }
 
-function drawSnow(pen: CanvasRenderingContext2D, flakes: Flake[], dt: number, amount: number) {
-  const heavy = amount > 0.7;
+function drawSnow(pen: CanvasRenderingContext2D, flakes: Flake[], dt: number, level: number, seconds: number) {
+  const wind = Math.sin(seconds * 0.28) * 14;
+  const baseFade = Math.min(1, level / 0.36);
+  const heavyFade = level > 0.5 ? Math.min(1, (level - 0.5) / 0.28) : 0;
   for (const flake of flakes) {
-    if (!heavy && flake.layer === 2) continue;
-    if (!heavy && flake.layer === 1 && flake.drift > 4) continue;
+    const fade = flake.heavyOnly ? heavyFade : baseFade;
     const box = openingBounds(flake.home);
-    flake.y += flake.speed * dt * (heavy ? 1.15 : 0.8);
-    flake.x += Math.sin(flake.drift + flake.y * 0.018) * (heavy ? 12 : 7) * dt;
-    if (flake.x < box.x0 + 2) flake.x = box.x1 - 4;
-    if (flake.x > box.x1 - 2) flake.x = box.x0 + 4;
-    if (flake.y > box.y1) {
-      flake.y = box.y0 - 6;
+    const drift = wind + Math.sin(seconds * 0.45 + flake.phase) * flake.sway;
+    flake.y += flake.speed * dt;
+    flake.x += drift * dt;
+    if (flake.y > box.y1 + 2) {
+      flake.y = box.y0 - 4 - Math.random() * 12;
       flake.x = box.x0 + 3 + Math.random() * Math.max(4, box.x1 - box.x0 - 6);
     }
-    const alpha = flake.layer === 0 ? 0.42 : flake.layer === 1 ? 0.68 : 0.86;
-    pen.fillStyle = `rgba(236, 242, 248, ${alpha})`;
+    if (flake.x < box.x0 - 2) flake.x = box.x1 - 3;
+    if (flake.x > box.x1 + 2) flake.x = box.x0 + 3;
+    if (fade <= 0) continue;
+    pen.fillStyle = `rgba(214, 224, 234, ${flake.alpha * fade})`;
     pen.beginPath();
-    pen.arc(flake.x, flake.y, flake.size, 0, Math.PI * 2);
+    pen.ellipse(flake.x, flake.y, flake.size * 0.85, flake.size * 1.15, flake.tilt, 0, Math.PI * 2);
     pen.fill();
-    if (flake.layer > 0) {
-      pen.fillStyle = `rgba(255, 255, 255, ${alpha * 0.45})`;
-      pen.beginPath();
-      pen.arc(flake.x - flake.size * 0.2, flake.y - flake.size * 0.2, flake.size * 0.45, 0, Math.PI * 2);
-      pen.fill();
-    }
   }
 }
 
