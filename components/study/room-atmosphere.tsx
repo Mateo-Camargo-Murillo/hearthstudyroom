@@ -91,10 +91,12 @@ export function ExteriorWeather({
     if (!view) return;
 
     const library = roomId === "midnight-library";
-    const drops = spec.precip === "rain" && !library ? seedRain(spec.openings, spec.gain) : [];
-    const beads = spec.precip === "rain" && !library ? seedBeads(spec.openings) : [];
-    const libraryDrops = library ? seedLibraryRain() : [];
-    const libraryBeads = library ? seedLibraryBeads() : [];
+    const cafe = roomId === "night-cafe";
+    const softRain = library || cafe;
+    const drops = spec.precip === "rain" && !softRain ? seedRain(spec.openings, spec.gain) : [];
+    const beads = spec.precip === "rain" && !softRain ? seedBeads(spec.openings) : [];
+    const libraryDrops = softRain ? seedLibraryRain(roomId) : [];
+    const libraryBeads = softRain ? seedLibraryBeads(roomId) : [];
     const flakes = spec.precip === "snow" ? seedSnow(spec.openings) : [];
     const motes = seedMotes(spec.openings, spec.drift);
     const stars = spec.precip === "cloud" ? seedStars(spec.openings) : [];
@@ -121,7 +123,7 @@ export function ExteriorWeather({
     image.src = plateSrc;
     void image.decode().then(async () => {
       if (stopped) return;
-      exterior = library ? await buildLibraryExterior(image) : buildExteriorMask(image, roomId, spec.openings);
+      exterior = library ? await buildLibraryExterior(image) : cafe ? await buildCafeExterior(image) : buildExteriorMask(image, roomId, spec.openings);
       drift = roomId === "midnight-observatory" ? await buildPaintedDrift(image, spec.openings) : null;
       if (stopped) return;
       canvas.dataset.cloudDrift = drift ? drift.kind : "still";
@@ -150,9 +152,9 @@ export function ExteriorWeather({
       view.save();
       clipOpenings(view, spec.openings);
       if (exterior && pace > 0 && amount > 0 && spec.precip === "rain") {
-        if (library) {
-          drawLibraryRain(view, libraryDrops, dt * pace, amount, timeRef.current, now / 1000);
-          drawLibraryBeads(view, libraryBeads, dt * pace, amount);
+        if (softRain) {
+          drawLibraryRain(view, libraryDrops, dt * pace, amount, timeRef.current, now / 1000, cafe);
+          drawLibraryBeads(view, libraryBeads, dt * pace, amount, cafe);
         } else {
           drawRain(view, drops, dt * pace, amount, spec.gain, timeRef.current);
           drawBeads(view, beads, dt * pace, amount);
@@ -702,9 +704,111 @@ function libraryGlass(pixels: Uint8ClampedArray) {
   return tight;
 }
 
-function seedLibraryRain(): LibraryDrop[] {
+/** The café windows, taken from the night plate so the lamp and plants stay out of the rain. */
+async function buildCafeExterior(image: HTMLImageElement) {
+  const src = image.currentSrc || image.src;
+  const pixels = src.includes("night-cafe-day") || src.includes("night-cafe-sunset")
+    ? await readPlateSrc("/rooms/night-cafe.jpg")
+    : readPlate(image);
+  if (!pixels) return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = IMAGE_W;
+  canvas.height = IMAGE_H;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) return null;
+  const masked = context.createImageData(IMAGE_W, IMAGE_H);
+  const glass = cafeGlass(pixels);
+  for (let index = 0; index < glass.length; index += 1) {
+    if (!glass[index]) continue;
+    const offset = index * 4;
+    masked.data[offset] = 255;
+    masked.data[offset + 1] = 255;
+    masked.data[offset + 2] = 255;
+    masked.data[offset + 3] = 255;
+  }
+  context.putImageData(masked, 0, 0);
+  return canvas;
+}
+
+function cafeGlass(pixels: Uint8ClampedArray) {
+  const glass = new Uint8Array(IMAGE_W * IMAGE_H);
+  for (let index = 0, offset = 0; index < glass.length; index += 1, offset += 4) {
+    const red = pixels[offset];
+    const green = pixels[offset + 1];
+    const blue = pixels[offset + 2];
+    if (blue > red + 6 && blue > 28 && blue + 6 >= green && red < 95 && green < blue + 12) glass[index] = 1;
+  }
+  const seen = new Uint8Array(glass.length);
+  const keep = new Uint8Array(glass.length);
+  for (let index = 0; index < glass.length; index += 1) {
+    if (!glass[index] || seen[index]) continue;
+    const stack = [index];
+    seen[index] = 1;
+    const cells: number[] = [];
+    let minX = IMAGE_W;
+    let maxX = 0;
+    let minY = IMAGE_H;
+    let maxY = 0;
+    while (stack.length > 0) {
+      const current = stack.pop() ?? 0;
+      cells.push(current);
+      const x = current % IMAGE_W;
+      const y = Math.floor(current / IMAGE_W);
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      const neighbors = [current - 1, current + 1, current - IMAGE_W, current + IMAGE_W];
+      for (const next of neighbors) {
+        if (next < 0 || next >= glass.length || seen[next] || !glass[next]) continue;
+        const nx = next % IMAGE_W;
+        if (Math.abs(nx - x) > 1) continue;
+        seen[next] = 1;
+        stack.push(next);
+      }
+    }
+    const width = maxX - minX;
+    const height = maxY - minY;
+    const street = cells.length >= 180 && width >= 10 && minX >= 820 && minY <= 430;
+    const sidePane = cells.length >= 70 && minX >= 560 && maxX <= 760 && height >= 22 && minY <= 360 && maxY <= 390;
+    if (!street && !sidePane) continue;
+    for (const cell of cells) keep[cell] = 1;
+  }
+  for (let y = 1; y < IMAGE_H - 1; y += 1) {
+    for (let x = 820; x < IMAGE_W - 1; x += 1) {
+      const index = y * IMAGE_W + x;
+      if (keep[index]) continue;
+      const offset = index * 4;
+      const lum = (pixels[offset] + pixels[offset + 1] + pixels[offset + 2]) / 3;
+      if (lum < 90) continue;
+      const around = keep[index - 1] + keep[index + 1] + keep[index - IMAGE_W] + keep[index + IMAGE_W];
+      if (around >= 3) keep[index] = 1;
+    }
+  }
+  const tight = new Uint8Array(keep);
+  for (let y = 1; y < IMAGE_H - 1; y += 1) {
+    for (let x = 1; x < IMAGE_W - 1; x += 1) {
+      const index = y * IMAGE_W + x;
+      if (!keep[index]) continue;
+      const neighbors = [index - 1, index + 1, index - IMAGE_W, index + IMAGE_W];
+      for (const next of neighbors) {
+        if (keep[next]) continue;
+        const offset = next * 4;
+        const lum = (pixels[offset] + pixels[offset + 1] + pixels[offset + 2]) / 3;
+        if (lum < 32) {
+          tight[index] = 0;
+          break;
+        }
+      }
+    }
+  }
+  return tight;
+}
+
+function seedLibraryRain(roomId = "midnight-library"): LibraryDrop[] {
   const drops: LibraryDrop[] = [];
-  for (const opening of atmosphereFor("midnight-library").openings) {
+  const cafe = roomId === "night-cafe";
+  for (const opening of atmosphereFor(roomId).openings) {
     if (opening.shape === "ellipse") continue;
     const width = opening.x1 - opening.x0;
     const height = opening.y1 - opening.y0;
@@ -725,16 +829,17 @@ function seedLibraryRain(): LibraryDrop[] {
         home: opening,
       });
     };
-    const lightCount = Math.max(22, Math.round(area / 680));
+    const lightCount = Math.max(cafe ? 18 : 22, Math.round(area / (cafe ? 520 : 680)));
     for (let i = 0; i < lightCount; i += 1) spawn(false);
-    for (let i = 0; i < Math.round(lightCount * 2.45); i += 1) spawn(true);
+    for (let i = 0; i < Math.round(lightCount * (cafe ? 2.2 : 2.45)); i += 1) spawn(true);
   }
   return drops;
 }
 
-function seedLibraryBeads(): LibraryBead[] {
+function seedLibraryBeads(roomId = "midnight-library"): LibraryBead[] {
   const beads: LibraryBead[] = [];
-  for (const opening of atmosphereFor("midnight-library").openings) {
+  const cafe = roomId === "night-cafe";
+  for (const opening of atmosphereFor(roomId).openings) {
     if (opening.shape === "ellipse") continue;
     const width = opening.x1 - opening.x0;
     const height = opening.y1 - opening.y0;
@@ -750,17 +855,18 @@ function seedLibraryBeads(): LibraryBead[] {
         home: opening,
       });
     };
-    const count = Math.max(3, Math.round(width / 46));
+    const count = Math.max(cafe ? 4 : 3, Math.round(width / (cafe ? 36 : 46)));
     for (let i = 0; i < count; i += 1) spawn(false);
-    for (let i = 0; i < Math.max(3, Math.round(count * 0.8)); i += 1) spawn(true);
+    for (let i = 0; i < (cafe ? Math.round(count * 1.1) : Math.max(3, Math.round(count * 0.8))); i += 1) spawn(true);
   }
   return beads;
 }
 
-function libraryInk(time: TimeOfDay, alpha: number) {
+function libraryInk(time: TimeOfDay, alpha: number, warm = false) {
   const ink = Math.max(0, Math.min(0.38, alpha));
   if (time === "day") return `rgba(36, 46, 58, ${ink})`;
   if (time === "sunset") return `rgba(72, 58, 68, ${ink})`;
+  if (warm) return `rgba(168, 156, 146, ${ink})`;
   return `rgba(156, 170, 186, ${ink})`;
 }
 
@@ -771,6 +877,7 @@ function drawLibraryRain(
   amount: number,
   time: TimeOfDay,
   seconds: number,
+  warm = false,
 ) {
   const heavy = amount > 0.7;
   const gust = Math.sin(seconds * 0.35) * 0.028;
@@ -787,8 +894,8 @@ function drawLibraryRain(
       drop.y = box.y0 - Math.random() * 28;
       drop.x = box.x0 + 6 + Math.random() * Math.max(8, box.x1 - box.x0 - 12);
     }
-    pen.strokeStyle = libraryInk(time, drop.alpha);
-    pen.lineWidth = drop.width;
+    pen.strokeStyle = libraryInk(time, warm ? drop.alpha * 1.15 : drop.alpha, warm);
+    pen.lineWidth = warm ? drop.width * 0.8 : drop.width;
     const x1 = drop.x - drop.length * lean;
     const y1 = drop.y - drop.length;
     pen.beginPath();
@@ -798,7 +905,7 @@ function drawLibraryRain(
   }
 }
 
-function drawLibraryBeads(pen: CanvasRenderingContext2D, beads: LibraryBead[], dt: number, amount: number) {
+function drawLibraryBeads(pen: CanvasRenderingContext2D, beads: LibraryBead[], dt: number, amount: number, warm = false) {
   const heavy = amount > 0.7;
   for (const bead of beads) {
     if (bead.heavyOnly && !heavy) continue;
@@ -812,14 +919,16 @@ function drawLibraryBeads(pen: CanvasRenderingContext2D, beads: LibraryBead[], d
     }
     const head = bead.size;
     const trail = Math.min(bead.tail, 7);
-    pen.strokeStyle = `rgba(150, 166, 182, ${heavy ? 0.28 : 0.2})`;
-    pen.lineWidth = 0.35;
+    const streak = warm ? "168, 154, 142" : "150, 166, 182";
+    const beadTone = warm ? "186, 172, 158" : "176, 188, 200";
+    pen.strokeStyle = `rgba(${streak}, ${warm ? 0.2 : heavy ? 0.28 : 0.2})`;
+    pen.lineWidth = warm ? 0.28 : 0.35;
     pen.lineCap = "round";
     pen.beginPath();
     pen.moveTo(bead.x + bead.lean * 0.2, bead.y - trail);
     pen.lineTo(bead.x, bead.y - head);
     pen.stroke();
-    pen.fillStyle = `rgba(176, 188, 200, ${heavy ? 0.34 : 0.24})`;
+    pen.fillStyle = `rgba(${beadTone}, ${warm ? 0.24 : heavy ? 0.34 : 0.24})`;
     pen.beginPath();
     pen.ellipse(bead.x, bead.y, head * 0.55, head, 0, 0, Math.PI * 2);
     pen.fill();
