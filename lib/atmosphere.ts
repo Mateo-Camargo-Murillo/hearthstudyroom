@@ -37,9 +37,9 @@ export const ATMOSPHERE: Record<string, RoomAtmosphere> = {
     precip: "rain",
     labels: RAIN_LABELS,
     openings: [
-      { shape: "rect", x0: 96, y0: 18, x1: 248, y1: 408 },
-      { shape: "rect", x0: 328, y0: 16, x1: 468, y1: 418 },
-      { shape: "rect", x0: 652, y0: 28, x1: 746, y1: 372 },
+      { shape: "rect", x0: 53, y0: 0, x1: 250, y1: 412 },
+      { shape: "rect", x0: 335, y0: 8, x1: 484, y1: 421 },
+      { shape: "rect", x0: 657, y0: 40, x1: 741, y1: 393 },
     ],
     gain: 1.35,
     steam: [],

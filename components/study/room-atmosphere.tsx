@@ -90,8 +90,11 @@ export function ExteriorWeather({
     const view = canvas.getContext("2d");
     if (!view) return;
 
-    const drops = spec.precip === "rain" ? seedRain(spec.openings, spec.gain) : [];
-    const beads = spec.precip === "rain" ? seedBeads(spec.openings) : [];
+    const library = roomId === "midnight-library";
+    const drops = spec.precip === "rain" && !library ? seedRain(spec.openings, spec.gain) : [];
+    const beads = spec.precip === "rain" && !library ? seedBeads(spec.openings) : [];
+    const libraryDrops = library ? seedLibraryRain() : [];
+    const libraryBeads = library ? seedLibraryBeads() : [];
     const flakes = spec.precip === "snow" ? seedSnow(spec.openings) : [];
     const motes = seedMotes(spec.openings, spec.drift);
     const stars = spec.precip === "cloud" ? seedStars(spec.openings) : [];
@@ -118,7 +121,7 @@ export function ExteriorWeather({
     image.src = plateSrc;
     void image.decode().then(async () => {
       if (stopped) return;
-      exterior = buildExteriorMask(image, roomId, spec.openings);
+      exterior = library ? await buildLibraryExterior(image) : buildExteriorMask(image, roomId, spec.openings);
       drift = roomId === "midnight-observatory" ? await buildPaintedDrift(image, spec.openings) : null;
       if (stopped) return;
       canvas.dataset.cloudDrift = drift ? drift.kind : "still";
@@ -147,8 +150,13 @@ export function ExteriorWeather({
       view.save();
       clipOpenings(view, spec.openings);
       if (exterior && pace > 0 && amount > 0 && spec.precip === "rain") {
-        drawRain(view, drops, dt * pace, amount, spec.gain, timeRef.current);
-        drawBeads(view, beads, dt * pace, amount);
+        if (library) {
+          drawLibraryRain(view, libraryDrops, dt * pace, amount, timeRef.current, now / 1000);
+          drawLibraryBeads(view, libraryBeads, dt * pace, amount);
+        } else {
+          drawRain(view, drops, dt * pace, amount, spec.gain, timeRef.current);
+          drawBeads(view, beads, dt * pace, amount);
+        }
       }
       if (exterior && pace > 0 && amount > 0 && spec.precip === "snow") drawSnow(view, flakes, dt * pace, amount);
       if (exterior && drift) drawPaintedDrift(view, drift, now / 1000, pace, sky);
@@ -571,6 +579,238 @@ function drawRain(pen: CanvasRenderingContext2D, drops: RainDrop[], dt: number, 
     pen.moveTo(drop.x, y1);
     pen.lineTo(x2, drop.y);
     pen.stroke();
+  }
+}
+
+type LibraryDrop = {
+  x: number;
+  y: number;
+  speed: number;
+  length: number;
+  width: number;
+  alpha: number;
+  lean: number;
+  heavyOnly: boolean;
+  home: Opening;
+};
+
+type LibraryBead = {
+  x: number;
+  y: number;
+  speed: number;
+  size: number;
+  tail: number;
+  lean: number;
+  heavyOnly: boolean;
+  home: Opening;
+};
+
+/** Night glass only. The day and sunset plates share these panes, so the mask comes from the night painting. */
+async function buildLibraryExterior(image: HTMLImageElement) {
+  const src = image.currentSrc || image.src;
+  const pixels = src.includes("midnight-library-day") || src.includes("midnight-library-sunset")
+    ? await readPlateSrc("/rooms/midnight-library.jpg")
+    : readPlate(image);
+  if (!pixels) return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = IMAGE_W;
+  canvas.height = IMAGE_H;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) return null;
+  const masked = context.createImageData(IMAGE_W, IMAGE_H);
+  const glass = libraryGlass(pixels);
+  for (let index = 0; index < glass.length; index += 1) {
+    if (!glass[index]) continue;
+    const offset = index * 4;
+    masked.data[offset] = 255;
+    masked.data[offset + 1] = 255;
+    masked.data[offset + 2] = 255;
+    masked.data[offset + 3] = 255;
+  }
+  context.putImageData(masked, 0, 0);
+  return canvas;
+}
+
+function libraryGlass(pixels: Uint8ClampedArray) {
+  const glass = new Uint8Array(IMAGE_W * IMAGE_H);
+  for (let index = 0, offset = 0; index < glass.length; index += 1, offset += 4) {
+    const red = pixels[offset];
+    const green = pixels[offset + 1];
+    const blue = pixels[offset + 2];
+    if (blue > red + 10 && blue > 30 && blue + 4 >= green && red < 80 && green < blue + 8) glass[index] = 1;
+  }
+  const seen = new Uint8Array(glass.length);
+  const keep = new Uint8Array(glass.length);
+  for (let index = 0; index < glass.length; index += 1) {
+    if (!glass[index] || seen[index]) continue;
+    const stack = [index];
+    seen[index] = 1;
+    const cells: number[] = [];
+    let minX = IMAGE_W;
+    let maxX = 0;
+    let minY = IMAGE_H;
+    let maxY = 0;
+    while (stack.length > 0) {
+      const current = stack.pop() ?? 0;
+      cells.push(current);
+      const x = current % IMAGE_W;
+      const y = Math.floor(current / IMAGE_W);
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      const neighbors = [current - 1, current + 1, current - IMAGE_W, current + IMAGE_W];
+      for (const next of neighbors) {
+        if (next < 0 || next >= glass.length || seen[next] || !glass[next]) continue;
+        const nx = next % IMAGE_W;
+        if (Math.abs(nx - x) > 1) continue;
+        seen[next] = 1;
+        stack.push(next);
+      }
+    }
+    if (cells.length < 220 || maxX - minX < 18 || minY > 430 || maxX > 760 || minX < 48) continue;
+    for (const cell of cells) keep[cell] = 1;
+  }
+  for (let y = 1; y < IMAGE_H - 1; y += 1) {
+    for (let x = 1; x < IMAGE_W - 1; x += 1) {
+      const index = y * IMAGE_W + x;
+      if (keep[index]) continue;
+      const offset = index * 4;
+      const lum = (pixels[offset] + pixels[offset + 1] + pixels[offset + 2]) / 3;
+      if (lum < 78) continue;
+      const around = keep[index - 1] + keep[index + 1] + keep[index - IMAGE_W] + keep[index + IMAGE_W];
+      if (around >= 3) keep[index] = 1;
+    }
+  }
+  const tight = new Uint8Array(keep);
+  for (let y = 1; y < IMAGE_H - 1; y += 1) {
+    for (let x = 1; x < IMAGE_W - 1; x += 1) {
+      const index = y * IMAGE_W + x;
+      if (!keep[index]) continue;
+      const neighbors = [index - 1, index + 1, index - IMAGE_W, index + IMAGE_W];
+      for (const next of neighbors) {
+        if (keep[next]) continue;
+        const offset = next * 4;
+        const lum = (pixels[offset] + pixels[offset + 1] + pixels[offset + 2]) / 3;
+        if (lum < 36) {
+          tight[index] = 0;
+          break;
+        }
+      }
+    }
+  }
+  return tight;
+}
+
+function seedLibraryRain(): LibraryDrop[] {
+  const drops: LibraryDrop[] = [];
+  for (const opening of atmosphereFor("midnight-library").openings) {
+    if (opening.shape === "ellipse") continue;
+    const width = opening.x1 - opening.x0;
+    const height = opening.y1 - opening.y0;
+    const area = width * height;
+    const spawn = (heavyOnly: boolean) => {
+      const roll = Math.random();
+      const far = roll < (heavyOnly ? 0.58 : 0.42);
+      const mid = roll < (heavyOnly ? 0.88 : 0.8);
+      drops.push({
+        x: opening.x0 + 6 + Math.random() * Math.max(8, width - 12),
+        y: opening.y0 + Math.random() * height,
+        speed: far ? 80 + Math.random() * 70 : mid ? 150 + Math.random() * 110 : 240 + Math.random() * 120,
+        length: far ? 4 + Math.random() * 8 : mid ? 9 + Math.random() * 12 : 14 + Math.random() * 14,
+        width: far ? 0.55 + Math.random() * 0.25 : mid ? 0.75 + Math.random() * 0.3 : 0.95 + Math.random() * 0.3,
+        alpha: far ? 0.22 + Math.random() * 0.16 : mid ? 0.4 + Math.random() * 0.18 : 0.62 + Math.random() * 0.18,
+        lean: -0.05 + Math.random() * 0.38,
+        heavyOnly,
+        home: opening,
+      });
+    };
+    const lightCount = Math.max(18, Math.round(area / 820));
+    for (let i = 0; i < lightCount; i += 1) spawn(false);
+    for (let i = 0; i < Math.round(lightCount * 1.8); i += 1) spawn(true);
+  }
+  return drops;
+}
+
+function seedLibraryBeads(): LibraryBead[] {
+  const beads: LibraryBead[] = [];
+  for (const opening of atmosphereFor("midnight-library").openings) {
+    if (opening.shape === "ellipse") continue;
+    const width = opening.x1 - opening.x0;
+    const height = opening.y1 - opening.y0;
+    const spawn = (heavyOnly: boolean) => {
+      beads.push({
+        x: opening.x0 + 8 + Math.random() * Math.max(8, width - 16),
+        y: opening.y0 + Math.random() * height,
+        speed: 6 + Math.random() * 14,
+        size: 1.05 + Math.random() * 0.7,
+        tail: 7 + Math.random() * 11,
+        lean: -0.4 + Math.random() * 0.8,
+        heavyOnly,
+        home: opening,
+      });
+    };
+    const count = Math.max(5, Math.round(width / 24));
+    for (let i = 0; i < count; i += 1) spawn(false);
+    for (let i = 0; i < Math.max(3, Math.round(count * 0.8)); i += 1) spawn(true);
+  }
+  return beads;
+}
+
+function libraryInk(time: TimeOfDay, alpha: number) {
+  const ink = Math.max(0, Math.min(0.82, alpha));
+  if (time === "day") return `rgba(24, 32, 44, ${Math.min(0.7, ink)})`;
+  if (time === "sunset") return `rgba(58, 40, 54, ${Math.min(0.64, ink)})`;
+  return `rgba(224, 232, 240, ${ink})`;
+}
+
+function drawLibraryRain(
+  pen: CanvasRenderingContext2D,
+  drops: LibraryDrop[],
+  dt: number,
+  amount: number,
+  time: TimeOfDay,
+  seconds: number,
+) {
+  const heavy = amount > 0.7;
+  const gust = Math.sin(seconds * 0.35) * 0.028;
+  const pace = heavy ? 1.22 : 0.84;
+  pen.lineCap = "round";
+  for (const drop of drops) {
+    if (drop.heavyOnly && !heavy) continue;
+    if (drop.home.shape === "ellipse") continue;
+    const box = drop.home;
+    const lean = drop.lean + gust;
+    drop.y += drop.speed * dt * pace;
+    drop.x += drop.speed * dt * pace * lean;
+    if (drop.y - drop.length > box.y1 || drop.x < box.x0 - 12 || drop.x > box.x1 + 12) {
+      drop.y = box.y0 - Math.random() * 28;
+      drop.x = box.x0 + 6 + Math.random() * Math.max(8, box.x1 - box.x0 - 12);
+    }
+    pen.strokeStyle = libraryInk(time, drop.alpha * (heavy && drop.heavyOnly ? 0.92 : 1));
+    pen.lineWidth = drop.width;
+    const x1 = drop.x - drop.length * lean;
+    const y1 = drop.y - drop.length;
+    pen.beginPath();
+    pen.moveTo(x1, y1);
+    pen.quadraticCurveTo((x1 + drop.x) / 2 + drop.lean * 1.4, (y1 + drop.y) / 2, drop.x, drop.y);
+    pen.stroke();
+  }
+}
+
+function drawLibraryBeads(pen: CanvasRenderingContext2D, beads: LibraryBead[], dt: number, amount: number) {
+  const heavy = amount > 0.7;
+  for (const bead of beads) {
+    if (bead.heavyOnly && !heavy) continue;
+    if (bead.home.shape === "ellipse") continue;
+    const box = bead.home;
+    bead.y += bead.speed * dt * (heavy ? 1.35 : 1);
+    bead.x += Math.sin(bead.y * 0.08 + bead.size) * 6 * dt;
+    if (bead.y > box.y1 - 4 || bead.x < box.x0 + 4 || bead.x > box.x1 - 4) {
+      bead.y = box.y0 + Math.random() * 20;
+      bead.x = box.x0 + 8 + Math.random() * Math.max(8, box.x1 - box.x0 - 16);
+    }
+    drawGlassDrop(pen, bead.x, bead.y, bead.size, bead.tail, heavy ? 0.72 : 0.55, bead.lean);
   }
 }
 
