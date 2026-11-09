@@ -716,10 +716,10 @@ function seedLibraryRain(): LibraryDrop[] {
       drops.push({
         x: opening.x0 + 6 + Math.random() * Math.max(8, width - 12),
         y: opening.y0 + Math.random() * height,
-        speed: far ? 80 + Math.random() * 70 : mid ? 150 + Math.random() * 110 : 240 + Math.random() * 120,
-        length: far ? 4 + Math.random() * 8 : mid ? 9 + Math.random() * 12 : 14 + Math.random() * 14,
-        width: far ? 0.55 + Math.random() * 0.25 : mid ? 0.75 + Math.random() * 0.3 : 0.95 + Math.random() * 0.3,
-        alpha: far ? 0.22 + Math.random() * 0.16 : mid ? 0.4 + Math.random() * 0.18 : 0.62 + Math.random() * 0.18,
+        speed: far ? 70 + Math.random() * 80 : mid ? 140 + Math.random() * 100 : 210 + Math.random() * 110,
+        length: far ? 5 + Math.random() * 7 : mid ? 8 + Math.random() * 11 : 12 + Math.random() * 12,
+        width: far ? 0.28 + Math.random() * 0.16 : mid ? 0.38 + Math.random() * 0.18 : 0.48 + Math.random() * 0.2,
+        alpha: far ? 0.08 + Math.random() * 0.08 : mid ? 0.14 + Math.random() * 0.1 : 0.22 + Math.random() * 0.12,
         lean: -0.05 + Math.random() * 0.38,
         heavyOnly,
         home: opening,
@@ -727,7 +727,7 @@ function seedLibraryRain(): LibraryDrop[] {
     };
     const lightCount = Math.max(18, Math.round(area / 820));
     for (let i = 0; i < lightCount; i += 1) spawn(false);
-    for (let i = 0; i < Math.round(lightCount * 1.8); i += 1) spawn(true);
+    for (let i = 0; i < Math.round(lightCount * 2.15); i += 1) spawn(true);
   }
   return drops;
 }
@@ -742,15 +742,15 @@ function seedLibraryBeads(): LibraryBead[] {
       beads.push({
         x: opening.x0 + 8 + Math.random() * Math.max(8, width - 16),
         y: opening.y0 + Math.random() * height,
-        speed: 6 + Math.random() * 14,
-        size: 1.05 + Math.random() * 0.7,
-        tail: 7 + Math.random() * 11,
+        speed: 5 + Math.random() * 11,
+        size: 0.45 + Math.random() * 0.35,
+        tail: 3.2 + Math.random() * 4.2,
         lean: -0.4 + Math.random() * 0.8,
         heavyOnly,
         home: opening,
       });
     };
-    const count = Math.max(5, Math.round(width / 24));
+    const count = Math.max(3, Math.round(width / 46));
     for (let i = 0; i < count; i += 1) spawn(false);
     for (let i = 0; i < Math.max(3, Math.round(count * 0.8)); i += 1) spawn(true);
   }
@@ -758,10 +758,10 @@ function seedLibraryBeads(): LibraryBead[] {
 }
 
 function libraryInk(time: TimeOfDay, alpha: number) {
-  const ink = Math.max(0, Math.min(0.82, alpha));
-  if (time === "day") return `rgba(24, 32, 44, ${Math.min(0.7, ink)})`;
-  if (time === "sunset") return `rgba(58, 40, 54, ${Math.min(0.64, ink)})`;
-  return `rgba(224, 232, 240, ${ink})`;
+  const ink = Math.max(0, Math.min(0.38, alpha));
+  if (time === "day") return `rgba(36, 46, 58, ${ink})`;
+  if (time === "sunset") return `rgba(72, 58, 68, ${ink})`;
+  return `rgba(156, 170, 186, ${ink})`;
 }
 
 function drawLibraryRain(
@@ -774,8 +774,8 @@ function drawLibraryRain(
 ) {
   const heavy = amount > 0.7;
   const gust = Math.sin(seconds * 0.35) * 0.028;
-  const pace = heavy ? 1.22 : 0.84;
-  pen.lineCap = "round";
+  const pace = heavy ? 1.05 : 0.82;
+  pen.lineCap = "butt";
   for (const drop of drops) {
     if (drop.heavyOnly && !heavy) continue;
     if (drop.home.shape === "ellipse") continue;
@@ -787,7 +787,7 @@ function drawLibraryRain(
       drop.y = box.y0 - Math.random() * 28;
       drop.x = box.x0 + 6 + Math.random() * Math.max(8, box.x1 - box.x0 - 12);
     }
-    pen.strokeStyle = libraryInk(time, drop.alpha * (heavy && drop.heavyOnly ? 0.92 : 1));
+    pen.strokeStyle = libraryInk(time, drop.alpha);
     pen.lineWidth = drop.width;
     const x1 = drop.x - drop.length * lean;
     const y1 = drop.y - drop.length;
@@ -810,7 +810,19 @@ function drawLibraryBeads(pen: CanvasRenderingContext2D, beads: LibraryBead[], d
       bead.y = box.y0 + Math.random() * 20;
       bead.x = box.x0 + 8 + Math.random() * Math.max(8, box.x1 - box.x0 - 16);
     }
-    drawGlassDrop(pen, bead.x, bead.y, bead.size, bead.tail, heavy ? 0.72 : 0.55, bead.lean);
+    const head = bead.size;
+    const trail = Math.min(bead.tail, 7);
+    pen.strokeStyle = `rgba(150, 166, 182, ${heavy ? 0.28 : 0.2})`;
+    pen.lineWidth = 0.35;
+    pen.lineCap = "round";
+    pen.beginPath();
+    pen.moveTo(bead.x + bead.lean * 0.2, bead.y - trail);
+    pen.lineTo(bead.x, bead.y - head);
+    pen.stroke();
+    pen.fillStyle = `rgba(176, 188, 200, ${heavy ? 0.34 : 0.24})`;
+    pen.beginPath();
+    pen.ellipse(bead.x, bead.y, head * 0.55, head, 0, 0, Math.PI * 2);
+    pen.fill();
   }
 }
 
