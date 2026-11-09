@@ -831,7 +831,7 @@ function seedLibraryRain(roomId = "midnight-library"): LibraryDrop[] {
     };
     const lightCount = Math.max(cafe ? 18 : 22, Math.round(area / (cafe ? 520 : 680)));
     for (let i = 0; i < lightCount; i += 1) spawn(false);
-    for (let i = 0; i < Math.round(lightCount * (cafe ? 2.2 : 2.45)); i += 1) spawn(true);
+    for (let i = 0; i < Math.round(lightCount * (cafe ? 3.05 : 2.45)); i += 1) spawn(true);
   }
   return drops;
 }
@@ -857,7 +857,7 @@ function seedLibraryBeads(roomId = "midnight-library"): LibraryBead[] {
     };
     const count = Math.max(cafe ? 4 : 3, Math.round(width / (cafe ? 36 : 46)));
     for (let i = 0; i < count; i += 1) spawn(false);
-    for (let i = 0; i < (cafe ? Math.round(count * 1.1) : Math.max(3, Math.round(count * 0.8))); i += 1) spawn(true);
+    for (let i = 0; i < (cafe ? Math.round(count * 1.55) : Math.max(3, Math.round(count * 0.8))); i += 1) spawn(true);
   }
   return beads;
 }
