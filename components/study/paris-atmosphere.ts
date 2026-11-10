@@ -63,23 +63,12 @@ type ParisBead = {
   gate: number;
 };
 
-type ParisCloud = {
-  sprite: number;
-  x: number;
-  y: number;
-  speed: number;
-  scale: number;
-  alpha: number;
-  bob: number;
-  heavyOnly: boolean;
-};
-
 export type ParisLife = {
   masks: ParisMasks;
   drops: ParisDrop[];
   beads: ParisBead[];
-  clouds: ParisCloud[];
-  sprites: Partial<Record<TimeOfDay, HTMLCanvasElement[]>>;
+  /** Advances only while motion is on, so the drift pauses with the rest of the room. */
+  cloudTime: number;
 };
 
 function inBox(boxes: readonly Box[], x: number, y: number) {
@@ -256,98 +245,54 @@ function seedBeads(hits: Uint8Array): ParisBead[] {
   return beads;
 }
 
-function seedClouds(): ParisCloud[] {
-  const specs: Array<Omit<ParisCloud, "x">> = [
-    { sprite: 0, y: 8, speed: 6.5, scale: 0.78, alpha: 0.5, bob: 0.4, heavyOnly: false },
-    { sprite: 1, y: 46, speed: 10, scale: 0.7, alpha: 0.46, bob: 1.3, heavyOnly: false },
-    { sprite: 2, y: 18, speed: 13, scale: 0.64, alpha: 0.42, bob: 2.1, heavyOnly: false },
-    { sprite: 3, y: 2, speed: 8, scale: 1.15, alpha: 0.72, bob: 0.6, heavyOnly: true },
-    { sprite: 4, y: 34, speed: 15, scale: 1.05, alpha: 0.68, bob: 1.7, heavyOnly: true },
-    { sprite: 5, y: 70, speed: 11, scale: 1.22, alpha: 0.74, bob: 2.4, heavyOnly: true },
-    { sprite: 0, y: 56, speed: 18, scale: 0.92, alpha: 0.64, bob: 0.9, heavyOnly: true },
-    { sprite: 2, y: 12, speed: 7.2, scale: 1.32, alpha: 0.58, bob: 1.5, heavyOnly: true },
-    { sprite: 4, y: 86, speed: 12.5, scale: 1.08, alpha: 0.66, bob: 2.8, heavyOnly: true },
-  ];
-  return specs.map((cloud, index) => ({
-    ...cloud,
-    x: -80 + index * 145,
-  }));
+type PaintedLayer = {
+  image: HTMLImageElement;
+  speed: number;
+  /** Where this copy sits in the loop, so a second pass of the same clouds is not stacked on the first. */
+  phase: number;
+  heavyOnly: boolean;
+};
+
+type PaintedSky = {
+  cover: HTMLImageElement | null;
+  layers: PaintedLayer[];
+};
+
+const paintedSkies: Partial<Record<TimeOfDay, PaintedSky>> = {};
+
+function loadImage(src: string) {
+  const image = new Image();
+  image.src = src;
+  return image;
 }
 
-type CloudTone = { core: string; mid: string; shadow: string; strength: number };
-
-function cloudTone(time: TimeOfDay): CloudTone {
-  if (time === "day") {
-    return { core: "255, 255, 255", mid: "228, 236, 244", shadow: "168, 188, 208", strength: 0.88 };
-  }
-  if (time === "sunset") {
-    return { core: "255, 224, 210", mid: "228, 164, 162", shadow: "156, 108, 142", strength: 0.84 };
-  }
-  return { core: "176, 196, 222", mid: "48, 66, 104", shadow: "16, 26, 52", strength: 0.78 };
-}
-
-function mulberry32(seed: number) {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function puff(
-  pen: CanvasRenderingContext2D,
-  tone: string,
-  x: number,
-  y: number,
-  rx: number,
-  ry: number,
-  alpha: number,
-) {
-  const grad = pen.createRadialGradient(x, y - ry * 0.2, rx * 0.05, x, y, Math.max(rx, ry));
-  grad.addColorStop(0, `rgba(${tone}, ${alpha})`);
-  grad.addColorStop(0.55, `rgba(${tone}, ${alpha * 0.55})`);
-  grad.addColorStop(1, `rgba(${tone}, 0)`);
-  pen.fillStyle = grad;
-  pen.beginPath();
-  pen.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
-  pen.fill();
-}
-
-function paintCloudSprite(time: TimeOfDay, variant: number) {
-  const width = 320 + variant * 22;
-  const height = 132;
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const pen = canvas.getContext("2d");
-  if (!pen) return canvas;
-  const tone = cloudTone(time);
-  const rand = mulberry32(40 + variant * 17 + (time === "night" ? 3 : time === "sunset" ? 2 : 1));
-  puff(pen, tone.shadow, width * 0.5, height * 0.7, width * 0.36, height * 0.2, tone.strength * 0.3);
-  const count = 9;
-  for (let i = 0; i < count; i += 1) {
-    const along = i / (count - 1);
-    const rise = Math.sin(along * Math.PI);
-    const px = width * (0.1 + along * 0.8) + (rand() - 0.5) * 16;
-    const py = height * (0.58 - rise * 0.2) + (rand() - 0.5) * 6;
-    const rx = width * (0.12 + rand() * 0.04);
-    const ry = height * (0.22 + rand() * 0.05);
-    puff(pen, tone.mid, px, py, rx, ry, tone.strength * 0.52);
-    if (rise > 0.55) {
-      puff(pen, tone.core, px - rx * 0.08, py - ry * 0.22, rx * 0.48, ry * 0.4, tone.strength * (time === "night" ? 0.3 : 0.58));
-    }
-  }
-  return canvas;
-}
-
-function spritesFor(life: ParisLife, time: TimeOfDay) {
-  const cached = life.sprites[time];
+/**
+ * Cloud paint cut from the plates. Far and mid are the higher, smaller masses
+ * (Less Cloudy). Near is the large low masses, and Very Cloudy sends a second
+ * copy of those across the same sky.
+ */
+function paintedSky(time: TimeOfDay): PaintedSky {
+  const cached = paintedSkies[time];
   if (cached) return cached;
-  const sprites = [0, 1, 2, 3, 4, 5].map((variant) => paintCloudSprite(time, variant));
-  life.sprites[time] = sprites;
-  return sprites;
+  const folder = "/rooms/paris-clouds";
+  const far = loadImage(`${folder}/${time}-far.png`);
+  const mid = loadImage(`${folder}/${time}-mid.png`);
+  const near = loadImage(`${folder}/${time}-near.png`);
+  const sky: PaintedSky = {
+    cover: time === "night" ? null : loadImage(`${folder}/${time}-sky.png`),
+    layers: [
+      { image: far, speed: 4.4, phase: 0, heavyOnly: false },
+      { image: mid, speed: 6.6, phase: 0.17, heavyOnly: true },
+      { image: near, speed: 10.6, phase: 0, heavyOnly: true },
+      { image: near, speed: 8.2, phase: 0.46, heavyOnly: true },
+    ],
+  };
+  paintedSkies[time] = sky;
+  return sky;
+}
+
+function artReady(image: HTMLImageElement | null) {
+  return image == null || (image.complete && image.naturalWidth > 0);
 }
 
 export function createParisLife(masks: ParisMasks): ParisLife {
@@ -355,8 +300,7 @@ export function createParisLife(masks: ParisMasks): ParisLife {
     masks,
     drops: seedDrops(),
     beads: seedBeads(masks.glassHits),
-    clouds: seedClouds(),
-    sprites: {},
+    cloudTime: 0,
   };
 }
 
@@ -437,11 +381,22 @@ export function drawParisWeather(
   scratchUsed = 0;
   const rainAmount = rain === "clear" ? 0 : rain === "heavy" ? 1 : 0.42;
   const cloudAmount = clouds === "clear" ? 0 : clouds === "heavy" ? 1 : 0.42;
-  if (cloudAmount > 0) drawParisClouds(pen, life, dt, cloudAmount, time, seconds);
+  drawParisClouds(pen, life, dt, cloudAmount, time);
   if (rainAmount > 0) {
     drawParisRain(pen, life, dt, rainAmount, time, seconds);
     drawParisBeads(pen, life, dt, rainAmount, time);
   }
+}
+
+function drawWrapped(ink: CanvasRenderingContext2D, image: HTMLImageElement, shift: number, bob: number, scale: number) {
+  ink.save();
+  ink.translate(IMAGE_W / 2, IMAGE_H / 2);
+  ink.scale(scale, scale);
+  ink.translate(-IMAGE_W / 2, -IMAGE_H / 2 + bob);
+  const x = ((shift % IMAGE_W) + IMAGE_W) % IMAGE_W;
+  ink.drawImage(image, x, 0, IMAGE_W, IMAGE_H);
+  ink.drawImage(image, x - IMAGE_W, 0, IMAGE_W, IMAGE_H);
+  ink.restore();
 }
 
 function drawParisClouds(
@@ -450,28 +405,27 @@ function drawParisClouds(
   dt: number,
   amount: number,
   time: TimeOfDay,
-  seconds: number,
 ) {
+  const art = paintedSky(time);
+  const ready = artReady(art.cover) && art.layers.every((layer) => artReady(layer.image));
+  if (!ready) return;
+  life.cloudTime += dt;
+  const clock = life.cloudTime;
   const heavy = amount > 0.7;
-  const sprites = spritesFor(life, time);
   blitMasked(pen, life.masks.sky, (ink) => {
-    const ordered = [...life.clouds].sort((a, b) => a.speed - b.speed);
-    for (const cloud of ordered) {
-      if (cloud.heavyOnly && !heavy) continue;
-      const speed = cloud.speed * (heavy ? 1.12 : 0.78);
-      cloud.x += speed * dt;
-      const sprite = sprites[cloud.sprite % sprites.length];
-      const scale = cloud.scale * (heavy ? 1.08 : 0.92);
-      const width = sprite.width * scale;
-      const height = sprite.height * scale;
-      if (cloud.x > 1040) cloud.x = -width - 30;
-      const y = cloud.y + Math.sin(seconds * 0.12 + cloud.bob) * 2.2;
-      const alpha = cloud.alpha * (heavy ? 1.18 : 0.78) * (time === "night" ? 0.95 : 1);
-      ink.globalAlpha = Math.min(time === "night" ? 0.86 : 0.7, alpha);
-      ink.drawImage(sprite, cloud.x, y, width, height);
+    // Opaque paint where the original clouds were, so those shapes are no longer part of the still plate.
+    if (art.cover) ink.drawImage(art.cover, 0, 0, IMAGE_W, IMAGE_H);
+    if (amount <= 0) return;
+    const ordered = [...art.layers].sort((a, b) => a.speed - b.speed);
+    for (const layer of ordered) {
+      if (layer.heavyOnly && !heavy) continue;
+      const speed = layer.speed * (heavy ? 1.05 : 0.86);
+      const shift = clock * speed + layer.phase * IMAGE_W;
+      const bob = Math.sin(clock * 0.11 + layer.speed) * 1.7;
+      const scale = 1 + Math.sin(clock * 0.07 + layer.phase * 6) * 0.02;
+      drawWrapped(ink, layer.image, shift, bob, scale);
     }
-    ink.globalAlpha = 1;
-  }, 0.4);
+  });
 }
 
 function drawParisRain(
