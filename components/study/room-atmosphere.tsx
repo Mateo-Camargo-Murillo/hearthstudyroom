@@ -93,11 +93,15 @@ export function ExteriorWeather({
     const library = roomId === "midnight-library";
     const cafe = roomId === "night-cafe";
     const cabin = roomId === "snowy-cabin";
+    const garden = roomId === "japanese-garden";
     const softRain = library || cafe;
-    const drops = spec.precip === "rain" && !softRain ? seedRain(spec.openings, spec.gain) : [];
-    const beads = spec.precip === "rain" && !softRain ? seedBeads(spec.openings) : [];
+    const drops = spec.precip === "rain" && !softRain && !garden ? seedRain(spec.openings, spec.gain) : [];
+    const beads = spec.precip === "rain" && !softRain && !garden ? seedBeads(spec.openings) : [];
     const libraryDrops = softRain ? seedLibraryRain(roomId) : [];
     const libraryBeads = softRain ? seedLibraryBeads(roomId) : [];
+    const gardenDrops = garden ? seedGardenRain() : [];
+    const gardenRipples = garden ? seedGardenRipples() : [];
+    const gardenSplashes = garden ? seedGardenSplashes() : [];
     const flakes = spec.precip === "snow" ? seedSnow(spec.openings) : [];
     const motes = seedMotes(spec.openings, spec.drift);
     const stars = spec.precip === "cloud" ? seedStars(spec.openings) : [];
@@ -121,22 +125,26 @@ export function ExteriorWeather({
     const observer = new ResizeObserver(resize);
     if (canvas.parentElement) observer.observe(canvas.parentElement);
 
+    if (garden) exterior = buildGardenExterior();
+
     const image = new Image();
     image.src = plateSrc;
     void image.decode().then(async () => {
       if (stopped) return;
-      exterior = library
-        ? await buildLibraryExterior(image)
-        : cafe
-          ? await buildCafeExterior(image)
-          : cabin
-            ? await buildCabinExterior(image)
-            : buildExteriorMask(image, roomId, spec.openings);
+      if (!garden) {
+        exterior = library
+          ? await buildLibraryExterior(image)
+          : cafe
+            ? await buildCafeExterior(image)
+            : cabin
+              ? await buildCabinExterior(image)
+              : buildExteriorMask(image, roomId, spec.openings);
+      }
       drift = roomId === "midnight-observatory" ? await buildPaintedDrift(image, spec.openings) : null;
       if (stopped) return;
       canvas.dataset.cloudDrift = drift ? drift.kind : "still";
     }).catch(() => {
-      exterior = null;
+      if (!garden) exterior = null;
     });
 
     const tick = (now: number) => {
@@ -158,8 +166,16 @@ export function ExteriorWeather({
       view.setTransform(placed.dpr * placed.scale, 0, 0, placed.dpr * placed.scale, placed.dpr * placed.offsetX, placed.dpr * placed.offsetY);
 
       view.save();
+      if (garden && exterior && pace > 0 && amount > 0) {
+        view.save();
+        clipGarden(view);
+        const seconds = now / 1000;
+        drawGardenSurface(view, gardenRipples, gardenSplashes, dt * pace, amount, timeRef.current, seconds);
+        drawGardenRain(view, gardenDrops, dt * pace, amount, timeRef.current, seconds);
+        view.restore();
+      }
       clipOpenings(view, spec.openings);
-      if (exterior && pace > 0 && amount > 0 && spec.precip === "rain") {
+      if (!garden && exterior && pace > 0 && amount > 0 && spec.precip === "rain") {
         if (softRain) {
           drawLibraryRain(view, libraryDrops, dt * pace, amount, timeRef.current, now / 1000, cafe);
           drawLibraryBeads(view, libraryBeads, dt * pace, amount, cafe);
@@ -603,6 +619,342 @@ function drawRain(pen: CanvasRenderingContext2D, drops: RainDrop[], dt: number, 
     pen.moveTo(drop.x, y1);
     pen.lineTo(x2, drop.y);
     pen.stroke();
+  }
+}
+
+/**
+ * Open garden seen through the doorway, in the 1280×720 plate.
+ * The top edge sits under the beam and the left eave tiles.
+ * The right edge stops at the shoji post. The bottom edge is the engawa sill.
+ */
+const GARDEN_TOP: readonly (readonly [number, number])[] = [
+  [528, 116],
+  [584, 102],
+  [642, 86],
+  [692, 44],
+  [764, 28],
+  [848, 18],
+  [936, 11],
+  [1020, 6],
+  [1104, 4],
+];
+const GARDEN_BOTTOM: readonly (readonly [number, number])[] = [
+  [528, 472],
+  [620, 476],
+  [740, 470],
+  [880, 464],
+  [1004, 458],
+  [1104, 454],
+];
+const GARDEN_LEFT = GARDEN_TOP[0][0];
+const GARDEN_RIGHT = GARDEN_TOP[GARDEN_TOP.length - 1][0];
+const GARDEN_WATER: readonly (readonly [number, number])[] = [
+  [658, 398],
+  [714, 362],
+  [792, 348],
+  [862, 358],
+  [904, 388],
+  [886, 420],
+  [808, 430],
+  [724, 422],
+  [664, 408],
+];
+const GARDEN_PATH: readonly (readonly [number, number])[] = [
+  [552, 468],
+  [624, 440],
+  [714, 424],
+  [802, 428],
+  [846, 452],
+  [788, 472],
+  [676, 476],
+  [564, 474],
+];
+
+type GardenDrop = {
+  x: number;
+  y: number;
+  speed: number;
+  length: number;
+  width: number;
+  alpha: number;
+  lean: number;
+  bend: number;
+  phase: number;
+  gate: number;
+  layer: 0 | 1 | 2;
+};
+
+type GardenRipple = { x: number; y: number; age: number; life: number; reach: number; heavyOnly: boolean };
+type GardenSplash = { x: number; y: number; age: number; life: number; spin: number; heavyOnly: boolean };
+
+function edgeAt(pts: readonly (readonly [number, number])[], x: number) {
+  if (x <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i += 1) {
+    if (x <= pts[i][0]) {
+      const span = pts[i][0] - pts[i - 1][0];
+      const t = span === 0 ? 0 : (x - pts[i - 1][0]) / span;
+      return pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t;
+    }
+  }
+  return pts[pts.length - 1][1];
+}
+
+function gardenLip(x: number) {
+  return edgeAt(GARDEN_TOP, x);
+}
+
+function gardenFloor(x: number) {
+  return edgeAt(GARDEN_BOTTOM, x);
+}
+
+function pointInPoly(x: number, y: number, poly: readonly (readonly [number, number])[]) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i, i += 1) {
+    const yi = poly[i][1];
+    const yj = poly[j][1];
+    if ((yi > y) !== (yj > y)) {
+      const xi = poly[i][0];
+      const xj = poly[j][0];
+      const cross = ((xj - xi) * (y - yi)) / (yj - yi) + xi;
+      if (x < cross) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+function spawnInPoly(poly: readonly (readonly [number, number])[]) {
+  let minX = IMAGE_W;
+  let maxX = 0;
+  let minY = IMAGE_H;
+  let maxY = 0;
+  for (const [x, y] of poly) {
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
+  }
+  for (let attempt = 0; attempt < 14; attempt += 1) {
+    const x = minX + Math.random() * (maxX - minX);
+    const y = minY + Math.random() * (maxY - minY);
+    if (pointInPoly(x, y, poly)) return { x, y };
+  }
+  return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+}
+
+function traceGarden(pen: CanvasRenderingContext2D) {
+  pen.beginPath();
+  const top = GARDEN_TOP;
+  const bottom = GARDEN_BOTTOM;
+  pen.moveTo(top[0][0], top[0][1]);
+  for (let i = 1; i < top.length; i += 1) pen.lineTo(top[i][0], top[i][1]);
+  pen.lineTo(bottom[bottom.length - 1][0], bottom[bottom.length - 1][1]);
+  for (let i = bottom.length - 2; i >= 0; i -= 1) pen.lineTo(bottom[i][0], bottom[i][1]);
+  pen.closePath();
+}
+
+function clipGarden(pen: CanvasRenderingContext2D) {
+  traceGarden(pen);
+  pen.clip();
+}
+
+function buildGardenExterior() {
+  const canvas = document.createElement("canvas");
+  canvas.width = IMAGE_W;
+  canvas.height = IMAGE_H;
+  const pen = canvas.getContext("2d");
+  if (!pen) return null;
+  traceGarden(pen);
+  pen.fillStyle = "#fff";
+  pen.fill();
+  return canvas;
+}
+
+function seedGardenRain(): GardenDrop[] {
+  const drops: GardenDrop[] = [];
+  const span = GARDEN_RIGHT - GARDEN_LEFT;
+  const add = (count: number, layer: 0 | 1 | 2) => {
+    for (let i = 0; i < count; i += 1) {
+      const far = layer === 0;
+      const near = layer === 2;
+      const against = Math.random() < (near ? 0.08 : 0.16);
+      const drop: GardenDrop = {
+        x: 0,
+        y: 0,
+        speed: far ? 64 + Math.random() * 48 : near ? 188 + Math.random() * 110 : 112 + Math.random() * 72,
+        length: far ? 14 + Math.random() * 12 : near ? 26 + Math.random() * 18 : 18 + Math.random() * 14,
+        width: far ? 0.28 + Math.random() * 0.18 : near ? 0.62 + Math.random() * 0.28 : 0.42 + Math.random() * 0.2,
+        alpha: far ? 0.18 + Math.random() * 0.12 : near ? 0.36 + Math.random() * 0.14 : 0.26 + Math.random() * 0.12,
+        lean: against ? -(0.02 + Math.random() * 0.08) : 0.005 + Math.random() * (near ? 0.18 : 0.11),
+        bend: (Math.random() - 0.5) * (near ? 4.2 : 2.2),
+        phase: Math.random() * Math.PI * 2,
+        gate: Math.random(),
+        layer,
+      };
+      drop.x = GARDEN_LEFT + Math.random() * span;
+      const lip = gardenLip(drop.x);
+      const floor = gardenFloor(drop.x);
+      drop.y = lip + Math.random() * Math.max(12, floor - lip);
+      drops.push(drop);
+    }
+  };
+  add(380, 0);
+  add(210, 1);
+  add(96, 2);
+  return drops;
+}
+
+function seedGardenRipples(): GardenRipple[] {
+  const ripples: GardenRipple[] = [];
+  for (let i = 0; i < 14; i += 1) {
+    const spot = spawnInPoly(GARDEN_WATER);
+    ripples.push({
+      x: spot.x,
+      y: spot.y,
+      age: Math.random() * 2.6,
+      life: 1.8 + Math.random() * 1.5,
+      reach: 6 + Math.random() * 9,
+      heavyOnly: i >= 6,
+    });
+  }
+  return ripples;
+}
+
+function seedGardenSplashes(): GardenSplash[] {
+  const splashes: GardenSplash[] = [];
+  for (let i = 0; i < 12; i += 1) {
+    const spot = spawnInPoly(GARDEN_PATH);
+    splashes.push({
+      x: spot.x,
+      y: spot.y,
+      age: Math.random() * 2.8,
+      life: 1.6 + Math.random() * 1.8,
+      spin: Math.random() * Math.PI,
+      heavyOnly: i >= 4,
+    });
+  }
+  return splashes;
+}
+
+function gardenInk(time: TimeOfDay, alpha: number) {
+  if (time === "day") return { rgb: "28, 42, 58", alpha: Math.min(0.72, alpha * 1.35) };
+  if (time === "sunset") return { rgb: "52, 40, 52", alpha: Math.min(0.64, alpha * 1.15) };
+  return { rgb: "188, 204, 222", alpha: Math.min(0.5, alpha) };
+}
+
+function gardenDropVisible(drop: GardenDrop, heavy: boolean) {
+  if (heavy) return true;
+  if (drop.layer === 2) return drop.gate < 0.22;
+  if (drop.layer === 1) return drop.gate < 0.46;
+  return drop.gate < 0.52;
+}
+
+function recycleGardenDrop(drop: GardenDrop) {
+  drop.x = GARDEN_LEFT + Math.random() * (GARDEN_RIGHT - GARDEN_LEFT);
+  drop.y = gardenLip(drop.x) - Math.random() * 36;
+  drop.bend = (Math.random() - 0.5) * (drop.layer === 2 ? 2.4 : 1.3);
+}
+
+function drawGardenRain(pen: CanvasRenderingContext2D, drops: GardenDrop[], dt: number, amount: number, time: TimeOfDay, seconds: number) {
+  const heavy = amount > 0.7;
+  const gust = Math.sin(seconds * 0.23) * (heavy ? 0.05 : 0.022) + Math.sin(seconds * 0.07) * 0.012;
+  pen.lineCap = "round";
+  for (const drop of drops) {
+    if (!gardenDropVisible(drop, heavy)) continue;
+    const speed = drop.speed * (heavy ? 1.32 : 0.9);
+    const lean = drop.lean * (heavy ? 1.12 : 1) + gust + Math.sin(seconds * 0.53 + drop.phase) * 0.012;
+    drop.y += speed * dt;
+    drop.x += speed * dt * lean;
+    if (drop.y > gardenFloor(drop.x) || drop.x < GARDEN_LEFT - 18 || drop.x > GARDEN_RIGHT + 18) recycleGardenDrop(drop);
+    const len = drop.length * (heavy ? 1.2 : 1);
+    const sway = Math.sin(seconds * 0.8 + drop.phase) * drop.bend;
+    const x1 = drop.x;
+    const y1 = drop.y;
+    const x0 = x1 - lean * len + sway * 0.35;
+    const y0 = y1 - len;
+    const twinkle = 0.9 + 0.1 * Math.sin(seconds * 0.6 + drop.phase * 1.7);
+    const depth = drop.layer === 0 ? 0.62 : drop.layer === 2 ? 1.05 : 0.84;
+    const ink = gardenInk(time, drop.alpha * depth * twinkle * (heavy ? 1.1 : 1));
+    const mx = (x0 + x1) / 2 + drop.bend;
+    const my = (y0 + y1) / 2;
+    pen.strokeStyle = `rgba(${ink.rgb}, ${ink.alpha.toFixed(3)})`;
+    pen.lineWidth = Math.max(0.28, drop.width * (heavy && drop.layer === 2 ? 1.05 : 0.92));
+    pen.beginPath();
+    pen.moveTo(x0, y0);
+    pen.quadraticCurveTo(mx, my, x1, y1);
+    pen.stroke();
+  }
+}
+
+function drawGardenSurface(
+  pen: CanvasRenderingContext2D,
+  ripples: GardenRipple[],
+  splashes: GardenSplash[],
+  dt: number,
+  amount: number,
+  time: TimeOfDay,
+  seconds: number,
+) {
+  const heavy = amount > 0.7;
+  const ink = gardenInk(time, heavy ? 0.46 : 0.3);
+  for (const ripple of ripples) {
+    if (ripple.heavyOnly && !heavy) continue;
+    ripple.age += dt * (heavy ? 1.15 : 0.75);
+    if (ripple.age > ripple.life) {
+      const spot = spawnInPoly(GARDEN_WATER);
+      ripple.x = spot.x;
+      ripple.y = spot.y;
+      ripple.age = 0;
+      ripple.life = (heavy ? 1.15 : 1.7) + Math.random() * 1.2;
+      ripple.reach = (heavy ? 8 : 6) + Math.random() * (heavy ? 12 : 8);
+    }
+    const t = ripple.age / ripple.life;
+    const alpha = ink.alpha * (1 - t) * (1 - t * 0.35) * (heavy ? 0.9 : 0.7);
+    if (alpha < 0.025) continue;
+    pen.strokeStyle = `rgba(${ink.rgb}, ${alpha.toFixed(3)})`;
+    pen.lineWidth = 0.55;
+    pen.beginPath();
+    pen.ellipse(
+      ripple.x,
+      ripple.y,
+      ripple.reach * (0.28 + t * 1.05),
+      ripple.reach * (0.05 + t * 0.14),
+      Math.sin(seconds * 0.15 + ripple.x * 0.01) * 0.04,
+      0,
+      Math.PI * 2,
+    );
+    pen.stroke();
+  }
+  for (const splash of splashes) {
+    if (splash.heavyOnly && !heavy) continue;
+    splash.age += dt * (heavy ? 1.05 : 0.55);
+    if (splash.age > splash.life) {
+      const spot = spawnInPoly(GARDEN_PATH);
+      splash.x = spot.x;
+      splash.y = spot.y;
+      splash.age = 0;
+      splash.life = (heavy ? 1.1 : 2.1) + Math.random() * (heavy ? 1.1 : 1.6);
+      splash.spin = Math.random() * Math.PI;
+    }
+    const visible = heavy ? 0.2 : 0.14;
+    if (splash.age > visible) continue;
+    const t = splash.age / visible;
+    const alpha = ink.alpha * (1 - t) * (heavy ? 1.05 : 0.8);
+    if (alpha < 0.04) continue;
+    pen.fillStyle = `rgba(${ink.rgb}, ${alpha.toFixed(3)})`;
+    pen.beginPath();
+    pen.ellipse(splash.x, splash.y, 1.7 + t * 1.1, 0.75, splash.spin, 0, Math.PI * 2);
+    pen.fill();
+    pen.strokeStyle = `rgba(${ink.rgb}, ${(alpha * 0.95).toFixed(3)})`;
+    pen.lineWidth = 0.65;
+    const ticks = heavy ? 3 : 2;
+    for (let ray = 0; ray < ticks; ray += 1) {
+      const angle = splash.spin + ray * 0.62 - 1.1;
+      const length = (2.6 + t * 3.1) * (heavy ? 1.15 : 1);
+      pen.beginPath();
+      pen.moveTo(splash.x, splash.y);
+      pen.lineTo(splash.x + Math.cos(angle) * length, splash.y - Math.abs(Math.sin(angle)) * length);
+      pen.stroke();
+    }
   }
 }
 
