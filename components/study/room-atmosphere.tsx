@@ -678,8 +678,6 @@ type GardenDrop = {
   width: number;
   alpha: number;
   lean: number;
-  bend: number;
-  phase: number;
   gate: number;
   layer: 0 | 1 | 2;
 };
@@ -769,37 +767,44 @@ function buildGardenExterior() {
   return canvas;
 }
 
+function gardenSpawnX() {
+  const span = GARDEN_RIGHT - GARDEN_LEFT;
+  if (Math.random() < 0.46) {
+    const anchor = GARDEN_LEFT + Math.random() * span;
+    const drift = (Math.random() + Math.random() - 1) * 42;
+    return Math.min(GARDEN_RIGHT, Math.max(GARDEN_LEFT, anchor + drift));
+  }
+  return GARDEN_LEFT + Math.random() * span;
+}
+
 function seedGardenRain(): GardenDrop[] {
   const drops: GardenDrop[] = [];
-  const span = GARDEN_RIGHT - GARDEN_LEFT;
   const add = (count: number, layer: 0 | 1 | 2) => {
     for (let i = 0; i < count; i += 1) {
       const far = layer === 0;
       const near = layer === 2;
-      const against = Math.random() < (near ? 0.08 : 0.16);
+      const wind = far ? 0.11 : near ? 0.22 : 0.16;
       const drop: GardenDrop = {
         x: 0,
         y: 0,
-        speed: far ? 64 + Math.random() * 48 : near ? 188 + Math.random() * 110 : 112 + Math.random() * 72,
-        length: far ? 14 + Math.random() * 12 : near ? 26 + Math.random() * 18 : 18 + Math.random() * 14,
-        width: far ? 0.28 + Math.random() * 0.18 : near ? 0.62 + Math.random() * 0.28 : 0.42 + Math.random() * 0.2,
-        alpha: far ? 0.18 + Math.random() * 0.12 : near ? 0.36 + Math.random() * 0.14 : 0.26 + Math.random() * 0.12,
-        lean: against ? -(0.02 + Math.random() * 0.08) : 0.005 + Math.random() * (near ? 0.18 : 0.11),
-        bend: (Math.random() - 0.5) * (near ? 4.2 : 2.2),
-        phase: Math.random() * Math.PI * 2,
+        speed: far ? 150 + Math.random() * 80 : near ? 320 + Math.random() * 130 : 210 + Math.random() * 90,
+        length: far ? 18 + Math.random() * 14 : near ? 40 + Math.random() * 22 : 26 + Math.random() * 16,
+        width: far ? 0.38 + Math.random() * 0.14 : near ? 0.62 + Math.random() * 0.22 : 0.46 + Math.random() * 0.16,
+        alpha: far ? 0.14 + Math.random() * 0.08 : near ? 0.24 + Math.random() * 0.1 : 0.18 + Math.random() * 0.08,
+        lean: wind + (Math.random() - 0.5) * 0.05,
         gate: Math.random(),
         layer,
       };
-      drop.x = GARDEN_LEFT + Math.random() * span;
+      drop.x = gardenSpawnX();
       const lip = gardenLip(drop.x);
       const floor = gardenFloor(drop.x);
       drop.y = lip + Math.random() * Math.max(12, floor - lip);
       drops.push(drop);
     }
   };
-  add(380, 0);
-  add(210, 1);
-  add(96, 2);
+  add(520, 0);
+  add(220, 1);
+  add(72, 2);
   return drops;
 }
 
@@ -836,9 +841,9 @@ function seedGardenSplashes(): GardenSplash[] {
 }
 
 function gardenInk(time: TimeOfDay, alpha: number) {
-  if (time === "day") return { rgb: "28, 42, 58", alpha: Math.min(0.72, alpha * 1.35) };
-  if (time === "sunset") return { rgb: "52, 40, 52", alpha: Math.min(0.64, alpha * 1.15) };
-  return { rgb: "188, 204, 222", alpha: Math.min(0.5, alpha) };
+  if (time === "day") return { rgb: "34, 50, 66", alpha: Math.min(0.58, alpha * 1.25) };
+  if (time === "sunset") return { rgb: "64, 48, 58", alpha: Math.min(0.5, alpha * 1.08) };
+  return { rgb: "162, 182, 204", alpha: Math.min(0.38, alpha) };
 }
 
 function gardenDropVisible(drop: GardenDrop, heavy: boolean) {
@@ -849,40 +854,64 @@ function gardenDropVisible(drop: GardenDrop, heavy: boolean) {
 }
 
 function recycleGardenDrop(drop: GardenDrop) {
-  drop.x = GARDEN_LEFT + Math.random() * (GARDEN_RIGHT - GARDEN_LEFT);
-  drop.y = gardenLip(drop.x) - Math.random() * 36;
-  drop.bend = (Math.random() - 0.5) * (drop.layer === 2 ? 2.4 : 1.3);
+  drop.x = gardenSpawnX();
+  drop.y = gardenLip(drop.x) - Math.random() * 40;
+}
+
+let gardenRainLayer: HTMLCanvasElement | null = null;
+
+function gardenRainInk(time: TimeOfDay) {
+  if (time === "day") return "36, 52, 68";
+  if (time === "sunset") return "72, 54, 64";
+  return "170, 188, 208";
 }
 
 function drawGardenRain(pen: CanvasRenderingContext2D, drops: GardenDrop[], dt: number, amount: number, time: TimeOfDay, seconds: number) {
   const heavy = amount > 0.7;
-  const gust = Math.sin(seconds * 0.23) * (heavy ? 0.05 : 0.022) + Math.sin(seconds * 0.07) * 0.012;
-  pen.lineCap = "round";
+  const gust = Math.sin(seconds * 0.17) * (heavy ? 0.03 : 0.012);
+  if (!gardenRainLayer) {
+    gardenRainLayer = document.createElement("canvas");
+    gardenRainLayer.width = IMAGE_W;
+    gardenRainLayer.height = IMAGE_H;
+  }
+  const inkPen = gardenRainLayer.getContext("2d");
+  if (!inkPen) return;
+  inkPen.setTransform(1, 0, 0, 1, 0, 0);
+  inkPen.clearRect(0, 0, IMAGE_W, IMAGE_H);
+  inkPen.lineCap = "round";
+  const rgb = gardenRainInk(time);
   for (const drop of drops) {
     if (!gardenDropVisible(drop, heavy)) continue;
-    const speed = drop.speed * (heavy ? 1.32 : 0.9);
-    const lean = drop.lean * (heavy ? 1.12 : 1) + gust + Math.sin(seconds * 0.53 + drop.phase) * 0.012;
+    const speed = drop.speed * (heavy ? 1.4 : 0.84);
+    const lean = drop.lean * (heavy ? 1.4 : 1) + gust;
     drop.y += speed * dt;
     drop.x += speed * dt * lean;
-    if (drop.y > gardenFloor(drop.x) || drop.x < GARDEN_LEFT - 18 || drop.x > GARDEN_RIGHT + 18) recycleGardenDrop(drop);
-    const len = drop.length * (heavy ? 1.2 : 1);
-    const sway = Math.sin(seconds * 0.8 + drop.phase) * drop.bend;
+    if (drop.y > gardenFloor(drop.x) || drop.x < GARDEN_LEFT - 24 || drop.x > GARDEN_RIGHT + 24) recycleGardenDrop(drop);
+    const len = drop.length * (heavy ? 1.22 : 0.86);
     const x1 = drop.x;
     const y1 = drop.y;
-    const x0 = x1 - lean * len + sway * 0.35;
+    const x0 = x1 - lean * len;
     const y0 = y1 - len;
-    const twinkle = 0.9 + 0.1 * Math.sin(seconds * 0.6 + drop.phase * 1.7);
-    const depth = drop.layer === 0 ? 0.62 : drop.layer === 2 ? 1.05 : 0.84;
-    const ink = gardenInk(time, drop.alpha * depth * twinkle * (heavy ? 1.1 : 1));
-    const mx = (x0 + x1) / 2 + drop.bend;
-    const my = (y0 + y1) / 2;
-    pen.strokeStyle = `rgba(${ink.rgb}, ${ink.alpha.toFixed(3)})`;
-    pen.lineWidth = Math.max(0.28, drop.width * (heavy && drop.layer === 2 ? 1.05 : 0.92));
-    pen.beginPath();
-    pen.moveTo(x0, y0);
-    pen.quadraticCurveTo(mx, my, x1, y1);
-    pen.stroke();
+    const depth = drop.layer === 0 ? 0.7 : drop.layer === 2 ? 1 : 0.84;
+    const alpha = Math.min(time === "night" ? 0.26 : 0.42, drop.alpha * depth * (heavy ? 1.05 : 0.82));
+    const shade = inkPen.createLinearGradient(x0, y0, x1, y1);
+    shade.addColorStop(0, `rgba(${rgb}, 0)`);
+    shade.addColorStop(0.14, `rgba(${rgb}, ${(alpha * 0.55).toFixed(3)})`);
+    shade.addColorStop(0.55, `rgba(${rgb}, ${alpha.toFixed(3)})`);
+    shade.addColorStop(0.9, `rgba(${rgb}, ${(alpha * 0.8).toFixed(3)})`);
+    shade.addColorStop(1, `rgba(${rgb}, ${(alpha * 0.25).toFixed(3)})`);
+    inkPen.strokeStyle = shade;
+    inkPen.lineWidth = drop.width;
+    inkPen.beginPath();
+    inkPen.moveTo(x0, y0);
+    inkPen.lineTo(x1, y1);
+    inkPen.stroke();
   }
+  pen.save();
+  pen.filter = heavy ? "blur(0.6px)" : "blur(0.75px)";
+  pen.drawImage(gardenRainLayer, 0, 0);
+  pen.filter = "none";
+  pen.restore();
 }
 
 function drawGardenSurface(
@@ -940,21 +969,14 @@ function drawGardenSurface(
     const t = splash.age / visible;
     const alpha = ink.alpha * (1 - t) * (heavy ? 1.05 : 0.8);
     if (alpha < 0.04) continue;
-    pen.fillStyle = `rgba(${ink.rgb}, ${alpha.toFixed(3)})`;
+    pen.strokeStyle = `rgba(${ink.rgb}, ${alpha.toFixed(3)})`;
+    pen.lineWidth = 0.55;
+    pen.lineCap = "round";
+    const rise = (1.6 + t * 2.4) * (heavy ? 1.2 : 1);
     pen.beginPath();
-    pen.ellipse(splash.x, splash.y, 1.7 + t * 1.1, 0.75, splash.spin, 0, Math.PI * 2);
-    pen.fill();
-    pen.strokeStyle = `rgba(${ink.rgb}, ${(alpha * 0.95).toFixed(3)})`;
-    pen.lineWidth = 0.65;
-    const ticks = heavy ? 3 : 2;
-    for (let ray = 0; ray < ticks; ray += 1) {
-      const angle = splash.spin + ray * 0.62 - 1.1;
-      const length = (2.6 + t * 3.1) * (heavy ? 1.15 : 1);
-      pen.beginPath();
-      pen.moveTo(splash.x, splash.y);
-      pen.lineTo(splash.x + Math.cos(angle) * length, splash.y - Math.abs(Math.sin(angle)) * length);
-      pen.stroke();
-    }
+    pen.moveTo(splash.x, splash.y);
+    pen.lineTo(splash.x + Math.sin(splash.spin) * 0.8, splash.y - rise);
+    pen.stroke();
   }
 }
 
