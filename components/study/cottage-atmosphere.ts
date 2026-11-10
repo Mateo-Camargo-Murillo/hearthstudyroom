@@ -50,9 +50,10 @@ function framePixel(red: number, green: number, blue: number) {
   return red > 68 && red > green + 8 && red > blue + 18 && blue < 110 && lum < 190;
 }
 
-function extendsOutdoor(red: number, green: number, blue: number) {
-  if (woodPixel(red, green, blue) || palePixel(red, green, blue) || framePixel(red, green, blue)) return false;
-  return green + 10 >= red && green > 40 && blue < 150;
+function barrierPixel(red: number, green: number, blue: number, x: number) {
+  if (woodPixel(red, green, blue) || framePixel(red, green, blue)) return true;
+  // Curtains sit at the sides. The bright sky in the middle of the glass is outdoors.
+  return palePixel(red, green, blue) && (x < 690 || x > 905);
 }
 
 /** Day plate only: the frame does not move between times of day. */
@@ -71,13 +72,12 @@ async function buildCottageMask(): Promise<CottageMask | null> {
   if (!pen) return null;
   pen.drawImage(image, 0, 0, IMAGE_W, IMAGE_H);
   const pixels = pen.getImageData(0, 0, IMAGE_W, IMAGE_H).data;
-  const base = new Uint8Array(IMAGE_W * IMAGE_H);
-  const wood = new Uint8Array(IMAGE_W * IMAGE_H);
-  const pale = new Uint8Array(IMAGE_W * IMAGE_H);
-  const y0 = 140;
-  const y1 = 495;
+  const blocked = new Uint8Array(IMAGE_W * IMAGE_H);
+  const candidate = new Uint8Array(IMAGE_W * IMAGE_H);
+  const y0 = 132;
+  const y1 = 500;
   const x0 = 600;
-  const x1 = 960;
+  const x1 = 955;
   for (let y = y0; y < y1; y += 1) {
     for (let x = x0; x < x1; x += 1) {
       const offset = (y * IMAGE_W + x) * 4;
@@ -85,48 +85,46 @@ async function buildCottageMask(): Promise<CottageMask | null> {
       const green = pixels[offset + 1];
       const blue = pixels[offset + 2];
       const index = y * IMAGE_W + x;
-      if (woodPixel(red, green, blue)) {
-        wood[index] = 1;
+      if (barrierPixel(red, green, blue, x)) {
+        blocked[index] = 1;
         continue;
       }
-      if (palePixel(red, green, blue)) pale[index] = 1;
       const lum = (red + green + blue) / 3;
-      const foliage = green + 8 >= red && green > 48 && blue < 160;
-      const bright = lum > 185 && green > 150 && !pale[index];
-      if (foliage || bright) base[index] = 1;
+      const foliage = green + 12 >= red && green > 36 && blue < 180;
+      const sky = lum > 160 && green > 120 && !palePixel(red, green, blue);
+      if (foliage || sky) candidate[index] = 1;
     }
   }
-  const closed = closeMask(base, 8);
-  for (let y = y0; y < y1; y += 1) {
-    for (let x = x0; x < x1; x += 1) {
-      const index = y * IMAGE_W + x;
-      if (!closed[index] || wood[index]) {
-        closed[index] = 0;
-        continue;
-      }
+  const barrier = dilateBarrier(blocked, 2);
+  for (let index = 0; index < candidate.length; index += 1) {
+    if (barrier[index]) candidate[index] = 0;
+  }
+  const seeds = [800, 220, 760, 300, 840, 340, 800, 420, 730, 200, 880, 240, 700, 450, 650, 420, 630, 450].flatMap((_, index, list) => (
+    index % 2 === 0 ? [list[index + 1] * IMAGE_W + list[index]] : []
+  ));
+  const flooded = floodOutdoor(candidate, seeds);
+  const filled = closeSmallHoles(flooded, 3);
+  for (let index = 0; index < filled.length; index += 1) {
+    if (barrier[index]) filled[index] = 0;
+  }
+  const opened = largestRegions(erodeMask(filled), 500);
+  const hits = new Uint8Array(opened);
+  for (let x = x0; x < x1; x += 1) {
+    let sill = -1;
+    for (let y = 455; y < 520; y += 1) {
       const offset = (y * IMAGE_W + x) * 4;
       const red = pixels[offset];
       const green = pixels[offset + 1];
       const blue = pixels[offset + 2];
-      // Side curtains are pale. The bright centre of the glass is the sky and stays.
-      if (pale[index] && (x < 668 || x >= 925)) closed[index] = 0;
-      // The right jamb is darker than the sunlit leaves, so the strict wood test misses it.
-      if (x >= 908 && framePixel(red, green, blue)) closed[index] = 0;
+      const lum = (red + green + blue) / 3;
+      const tanSill = red > green + 18 && red > blue + 20 && lum > 90;
+      if (woodPixel(red, green, blue) || framePixel(red, green, blue) || tanSill) {
+        sill = y;
+        break;
+      }
     }
-  }
-  const body = largestRegions(closed, 350);
-  const hits = erode(body);
-  for (let x = x0; x < x1; x += 1) {
-    let bottom = -1;
-    for (let y = y0; y < y1; y += 1) {
-      if (hits[y * IMAGE_W + x]) bottom = y;
-    }
-    if (bottom < 0) continue;
-    for (let y = bottom + 1; y < y1; y += 1) {
-      const offset = (y * IMAGE_W + x) * 4;
-      if (!extendsOutdoor(pixels[offset], pixels[offset + 1], pixels[offset + 2])) break;
-      hits[y * IMAGE_W + x] = 1;
-    }
+    const cut = sill > 0 ? sill - 2 : 496;
+    for (let y = cut; y < IMAGE_H; y += 1) hits[y * IMAGE_W + x] = 0;
   }
   const ceil = new Int16Array(IMAGE_W).fill(-1);
   const floor = new Int16Array(IMAGE_W).fill(-1);
@@ -162,26 +160,20 @@ async function buildCottageMask(): Promise<CottageMask | null> {
   return { outdoor, hits, ceil, floor, columns };
 }
 
-function closeMask(source: Uint8Array, radius: number) {
-  return erodeCircle(dilate(source, radius), radius);
-}
-
-function dilate(source: Uint8Array, radius: number) {
+function dilateBarrier(source: Uint8Array, radius: number) {
   const out = new Uint8Array(IMAGE_W * IMAGE_H);
   const reach = radius * radius;
-  for (let y = 140; y < 495; y += 1) {
-    for (let x = 600; x < 960; x += 1) {
+  for (let y = 120; y < 520; y += 1) {
+    for (let x = 580; x < 980; x += 1) {
       if (!source[y * IMAGE_W + x]) continue;
-      const yStart = Math.max(0, y - radius);
-      const yEnd = Math.min(IMAGE_H - 1, y + radius);
-      const xStart = Math.max(0, x - radius);
-      const xEnd = Math.min(IMAGE_W - 1, x + radius);
-      for (let yy = yStart; yy <= yEnd; yy += 1) {
-        const dy = yy - y;
-        const row = yy * IMAGE_W;
-        for (let xx = xStart; xx <= xEnd; xx += 1) {
-          const dx = xx - x;
-          if (dx * dx + dy * dy <= reach) out[row + xx] = 1;
+      for (let dy = -radius; dy <= radius; dy += 1) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= IMAGE_H) continue;
+        for (let dx = -radius; dx <= radius; dx += 1) {
+          if (dx * dx + dy * dy > reach) continue;
+          const xx = x + dx;
+          if (xx < 0 || xx >= IMAGE_W) continue;
+          out[yy * IMAGE_W + xx] = 1;
         }
       }
     }
@@ -189,24 +181,40 @@ function dilate(source: Uint8Array, radius: number) {
   return out;
 }
 
-function erodeCircle(source: Uint8Array, radius: number) {
+function floodOutdoor(candidate: Uint8Array, seeds: number[]) {
+  const out = new Uint8Array(candidate.length);
+  const stack: number[] = [];
+  for (const seed of seeds) {
+    if (!candidate[seed] || out[seed]) continue;
+    stack.push(seed);
+    out[seed] = 1;
+    while (stack.length) {
+      const index = stack.pop() as number;
+      const x = index % IMAGE_W;
+      const next = [index - 1, index + 1, index - IMAGE_W, index + IMAGE_W];
+      for (const neighbor of next) {
+        if (neighbor < 0 || neighbor >= candidate.length || out[neighbor] || !candidate[neighbor]) continue;
+        if (Math.abs((neighbor % IMAGE_W) - x) > 1) continue;
+        out[neighbor] = 1;
+        stack.push(neighbor);
+      }
+    }
+  }
+  return out;
+}
+
+function closeSmallHoles(source: Uint8Array, radius: number) {
+  const grown = dilateBarrier(source, radius);
   const out = new Uint8Array(IMAGE_W * IMAGE_H);
   const reach = radius * radius;
-  const yStart = 140;
-  const yEnd = 494;
-  const xStart = 600;
-  const xEnd = 959;
-  for (let y = yStart; y <= yEnd; y += 1) {
-    for (let x = xStart; x <= xEnd; x += 1) {
-      if (!source[y * IMAGE_W + x]) continue;
+  for (let y = 120 + radius; y < 520 - radius; y += 1) {
+    for (let x = 580 + radius; x < 980 - radius; x += 1) {
+      if (!grown[y * IMAGE_W + x]) continue;
       let keep = true;
       for (let dy = -radius; dy <= radius && keep; dy += 1) {
-        const row = (y + dy) * IMAGE_W;
         for (let dx = -radius; dx <= radius; dx += 1) {
           if (dx * dx + dy * dy > reach) continue;
-          const yy = y + dy;
-          const xx = x + dx;
-          if (yy < 0 || xx < 0 || yy >= IMAGE_H || xx >= IMAGE_W || !source[row + xx]) {
+          if (!grown[(y + dy) * IMAGE_W + x + dx]) {
             keep = false;
             break;
           }
@@ -218,26 +226,13 @@ function erodeCircle(source: Uint8Array, radius: number) {
   return out;
 }
 
-function erode(source: Uint8Array, radius = 1) {
+function erodeMask(source: Uint8Array) {
   const out = new Uint8Array(IMAGE_W * IMAGE_H);
-  const yStart = Math.max(radius, 120);
-  const yEnd = Math.min(IMAGE_H - 1 - radius, 540);
-  const xStart = Math.max(radius, 560);
-  const xEnd = Math.min(IMAGE_W - 1 - radius, 1020);
-  for (let y = yStart; y <= yEnd; y += 1) {
-    for (let x = xStart; x <= xEnd; x += 1) {
+  for (let y = 121; y < 519; y += 1) {
+    for (let x = 581; x < 979; x += 1) {
       const index = y * IMAGE_W + x;
       if (!source[index]) continue;
-      let keep = true;
-      for (let dy = -radius; dy <= radius && keep; dy += 1) {
-        for (let dx = -radius; dx <= radius; dx += 1) {
-          if (!source[(y + dy) * IMAGE_W + x + dx]) {
-            keep = false;
-            break;
-          }
-        }
-      }
-      if (keep) out[index] = 1;
+      if (source[index - 1] && source[index + 1] && source[index - IMAGE_W] && source[index + IMAGE_W]) out[index] = 1;
     }
   }
   return out;
@@ -406,8 +401,10 @@ export function drawCottageRain(
     drop.y += speed * dt;
     drop.x += speed * dt * lean;
     const ix = Math.max(0, Math.min(IMAGE_W - 1, Math.round(drop.x)));
+    const iy = Math.max(0, Math.min(IMAGE_H - 1, Math.round(drop.y)));
     const ground = floor[ix];
-    if (ground < 0 || drop.y > ground + 2 || drop.x < 590 || drop.x > 980) {
+    const outside = ground < 0 || drop.y > ground - 1 || drop.x < 590 || drop.x > 980 || !rain.mask.hits[iy * IMAGE_W + ix];
+    if (outside) {
       const column = columns[Math.floor(Math.random() * columns.length)];
       drop.x = column;
       drop.y = ceil[column] - Math.random() * drop.length;
