@@ -19,7 +19,6 @@ type CottageDrop = {
   length: number;
   width: number;
   lean: number;
-  bow: number;
   layer: 0 | 1 | 2;
   gate: number;
 };
@@ -289,14 +288,14 @@ export function createCottageRain(mask: CottageMask): CottageRain {
     for (let i = 0; i < count; i += 1) {
       const far = layer === 0;
       const near = layer === 2;
+      const speed = far ? 100 + Math.random() * 70 : near ? 420 + Math.random() * 180 : 230 + Math.random() * 120;
       const drop: CottageDrop = {
         x: 0,
         y: 0,
-        speed: far ? 120 + Math.random() * 110 : near ? 340 + Math.random() * 190 : 200 + Math.random() * 130,
-        length: far ? 8 + Math.random() * 22 : near ? 32 + Math.random() * 56 : 16 + Math.random() * 32,
-        width: far ? 0.55 + Math.random() * 0.35 : near ? 1.15 + Math.random() * 0.6 : 0.85 + Math.random() * 0.4,
-        lean: (Math.random() - 0.42) * (far ? 0.1 : near ? 0.2 : 0.15),
-        bow: (Math.random() - 0.5) * (far ? 10 : near ? 22 : 15),
+        speed,
+        length: far ? 6 + Math.random() * 14 : near ? 34 + Math.random() * 68 : 12 + Math.random() * 42,
+        width: far ? 1.7 + Math.random() * 1.1 : near ? 1.05 + Math.random() * 0.7 : 1.25 + Math.random() * 0.85,
+        lean: (Math.random() - 0.5) * (far ? 0.06 : near ? 0.28 : 0.16),
         layer,
         gate: Math.random(),
       };
@@ -310,26 +309,80 @@ export function createCottageRain(mask: CottageMask): CottageRain {
   return { mask, drops };
 }
 
-function rainTone(time: TimeOfDay, layer: 0 | 1 | 2, heavy: boolean) {
-  if (time === "sunset") {
-    return {
-      core: [72, 32, 18] as const,
-      edge: [142, 74, 36] as const,
-      alpha: heavy ? [0.5, 0.68, 0.82][layer] : [0.4, 0.58, 0.7][layer],
-    };
-  }
-  if (time === "night") {
-    return {
-      core: [146, 164, 176] as const,
-      edge: [108, 128, 142] as const,
-      alpha: heavy ? [0.22, 0.34, 0.46][layer] : [0.16, 0.26, 0.36][layer],
-    };
-  }
-  return {
-    core: [16, 30, 26] as const,
-    edge: [42, 64, 48] as const,
-    alpha: heavy ? [0.42, 0.6, 0.76][layer] : [0.32, 0.5, 0.64][layer],
+type StreakSprite = {
+  canvas: HTMLCanvasElement;
+};
+
+type StreakSet = {
+  far: StreakSprite;
+  varied: StreakSprite[];
+};
+
+const streakSprites = new Map<TimeOfDay, StreakSet>();
+
+function makeStreak(
+  body: readonly [number, number, number],
+  head: readonly [number, number, number],
+  peak: number,
+  tip: number,
+  soft: boolean,
+): StreakSprite {
+  const width = soft ? 20 : 10;
+  const height = 96;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ink = canvas.getContext("2d");
+  if (!ink) return { canvas };
+  const [red, green, blue] = body;
+  const [headRed, headGreen, headBlue] = head;
+  const fade = ink.createLinearGradient(0, 0, 0, height);
+  fade.addColorStop(0, `rgba(${red}, ${green}, ${blue}, 0)`);
+  fade.addColorStop(Math.max(0.04, peak - 0.34), `rgba(${red}, ${green}, ${blue}, ${soft ? 0.45 : 0.7})`);
+  fade.addColorStop(peak, `rgba(${headRed}, ${headGreen}, ${headBlue}, ${soft ? 0.62 : 0.55 + tip * 0.45})`);
+  fade.addColorStop(Math.min(0.98, peak + 0.08), `rgba(${headRed}, ${headGreen}, ${headBlue}, ${tip * (soft ? 0.2 : 0.5)})`);
+  fade.addColorStop(1, `rgba(${headRed}, ${headGreen}, ${headBlue}, 0)`);
+  ink.fillStyle = fade;
+  ink.fillRect(0, 0, width, height);
+  const round = ink.createLinearGradient(0, 0, width, 0);
+  round.addColorStop(0, "rgba(0, 0, 0, 0)");
+  round.addColorStop(soft ? 0.22 : 0.34, "rgba(0, 0, 0, 0.4)");
+  round.addColorStop(0.5, "rgba(0, 0, 0, 1)");
+  round.addColorStop(soft ? 0.78 : 0.66, "rgba(0, 0, 0, 0.4)");
+  round.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ink.globalCompositeOperation = "destination-in";
+  ink.fillStyle = round;
+  ink.fillRect(0, 0, width, height);
+  return { canvas };
+}
+
+function streaksFor(time: TimeOfDay): StreakSet {
+  const cached = streakSprites.get(time);
+  if (cached) return cached;
+  const tone = time === "sunset"
+    ? { body: [90, 40, 22] as const, head: [164, 86, 44] as const }
+    : time === "night"
+      ? { body: [142, 160, 174] as const, head: [186, 202, 212] as const }
+      : { body: [16, 32, 28] as const, head: [40, 62, 52] as const };
+  const made: StreakSet = {
+    far: makeStreak(tone.body, tone.body, 0.58, 0, true),
+    varied: [
+      makeStreak(tone.body, tone.head, 0.9, 0.85, false),
+      makeStreak(tone.body, tone.head, 0.72, 0.45, false),
+      makeStreak(tone.body, tone.head, 0.84, 0.2, false),
+    ],
   };
+  streakSprites.set(time, made);
+  return made;
+}
+
+function paintStreak(pen: CanvasRenderingContext2D, sprite: StreakSprite, x: number, y: number, lean: number, length: number, width: number, alpha: number) {
+  pen.save();
+  pen.translate(x, y);
+  pen.rotate(-Math.atan(lean));
+  pen.globalAlpha = alpha;
+  pen.drawImage(sprite.canvas, -width / 2, -length, width, length);
+  pen.restore();
 }
 
 export function drawCottageRain(
@@ -341,48 +394,30 @@ export function drawCottageRain(
   seconds: number,
 ) {
   const heavy = amount > 0.7;
-  const gust = Math.sin(seconds * 0.22) * (heavy ? 0.045 : 0.02) + Math.sin(seconds * 0.07) * 0.012;
+  const wind = 0.045 + Math.sin(seconds * 0.11) * (heavy ? 0.055 : 0.028) + Math.sin(seconds * 0.037) * 0.018;
+  const sprites = streaksFor(time);
   const { floor, ceil, columns } = rain.mask;
-  pen.lineCap = "round";
-  pen.lineJoin = "round";
   for (const drop of rain.drops) {
     if (drop.layer === 2 && !heavy) continue;
-    if (drop.layer === 1 && !heavy && drop.gate > 0.62) continue;
-    const tone = rainTone(time, drop.layer, heavy);
-    const vary = 0.84 + drop.gate * 0.32;
-    const pace = heavy ? 1.12 : 0.86;
-    const lean = 0.07 + drop.lean + gust * (0.55 + drop.layer * 0.35);
-    const sway = Math.sin(seconds * (0.9 + drop.gate) + drop.bow) * (drop.layer === 0 ? 4 : 9);
-    drop.y += drop.speed * dt * pace;
-    drop.x += drop.speed * dt * pace * lean + sway * dt;
+    if (drop.layer === 1 && !heavy && drop.gate > 0.78) continue;
+    const pace = heavy ? 1.18 : 0.84;
+    const lean = wind * (drop.layer === 0 ? 0.35 : drop.layer === 2 ? 1.35 : 0.9) + drop.lean;
+    const speed = drop.speed * pace;
+    drop.y += speed * dt;
+    drop.x += speed * dt * lean;
     const ix = Math.max(0, Math.min(IMAGE_W - 1, Math.round(drop.x)));
     const ground = floor[ix];
-    if (ground < 0 || drop.y > ground + 4 || drop.x < 590 || drop.x > 980) {
+    if (ground < 0 || drop.y > ground + 2 || drop.x < 590 || drop.x > 980) {
       const column = columns[Math.floor(Math.random() * columns.length)];
       drop.x = column;
       drop.y = ceil[column] - Math.random() * drop.length;
       continue;
     }
-    const length = drop.length * (heavy ? 1.12 : 0.92);
-    const x1 = drop.x;
-    const y1 = drop.y;
-    const x0 = x1 - lean * length;
-    const y0 = y1 - length;
-    const shade = pen.createLinearGradient(x0, y0, x1, y1);
-    const [cr, cg, cb] = tone.core;
-    const [er, eg, eb] = tone.edge;
-    const alpha = Math.min(0.82, tone.alpha * vary);
-    shade.addColorStop(0, `rgba(${er}, ${eg}, ${eb}, 0)`);
-    shade.addColorStop(0.28, `rgba(${cr}, ${cg}, ${cb}, ${(alpha * 0.55).toFixed(3)})`);
-    shade.addColorStop(0.78, `rgba(${cr}, ${cg}, ${cb}, ${alpha.toFixed(3)})`);
-    shade.addColorStop(1, `rgba(${cr}, ${cg}, ${cb}, ${(alpha * 0.85).toFixed(3)})`);
-    pen.strokeStyle = shade;
-    pen.lineWidth = drop.width * (heavy ? 1.08 : 0.92);
-    const curve = drop.bow * Math.min(1, length / 48);
-    pen.beginPath();
-    pen.moveTo(x0, y0);
-    pen.quadraticCurveTo((x0 + x1) / 2 + curve, (y0 + y1) / 2 + curve * 0.15, x1, y1);
-    pen.stroke();
+    const length = drop.length * (heavy ? 1.18 : 0.9);
+    const base = heavy ? [0.46, 0.62, 0.78][drop.layer] : [0.4, 0.58, 0.66][drop.layer];
+    const alpha = Math.min(0.84, base * (0.82 + drop.gate * 0.36) * (time === "night" ? 0.92 : 1));
+    const sprite = drop.layer === 0 ? sprites.far : sprites.varied[Math.floor(drop.gate * sprites.varied.length) % sprites.varied.length];
+    paintStreak(pen, sprite, drop.x, drop.y, lean, length, drop.width * (heavy ? 1.08 : 0.94), alpha);
   }
 }
 
