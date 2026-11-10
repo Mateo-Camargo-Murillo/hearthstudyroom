@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type MutableRefObject, type RefObject } from "react";
 import { drawGlassDrop } from "@/components/study/glass-drop";
+import { createAutumnLife, drawAutumnLife, loadAutumnMask, type AutumnLife } from "@/components/study/autumn-atmosphere";
 import { createCottageRain, drawCottageRain, gradeCottageNight, loadCottageMask, type CottageRain } from "@/components/study/cottage-atmosphere";
 import { buildParisMasks, createParisLife, drawParisWeather, type ParisLife } from "@/components/study/paris-atmosphere";
 import { atmosphereFor, lightFor, type Opening, type SkyWeather, type TimeOfDay } from "@/lib/atmosphere";
@@ -105,9 +106,10 @@ export function ExteriorWeather({
     const garden = roomId === "japanese-garden";
     const paris = roomId === "paris-apartment";
     const cottage = roomId === "forest-cottage";
+    const autumn = roomId === "autumn-library";
     const softRain = library || cafe;
-    const drops = spec.precip === "rain" && !softRain && !garden && !paris && !cottage ? seedRain(spec.openings, spec.gain) : [];
-    const beads = spec.precip === "rain" && !softRain && !garden && !paris && !cottage ? seedBeads(spec.openings) : [];
+    const drops = spec.precip === "rain" && !softRain && !garden && !paris && !cottage && !autumn ? seedRain(spec.openings, spec.gain) : [];
+    const beads = spec.precip === "rain" && !softRain && !garden && !paris && !cottage && !autumn ? seedBeads(spec.openings) : [];
     const libraryDrops = softRain ? seedLibraryRain(roomId) : [];
     const libraryBeads = softRain ? seedLibraryBeads(roomId) : [];
     const gardenDrops = garden ? seedGardenRain() : [];
@@ -119,6 +121,7 @@ export function ExteriorWeather({
     let exterior: HTMLCanvasElement | null = null;
     let parisLife: ParisLife | null = null;
     let cottageRain: CottageRain | null = null;
+    let autumnLife: AutumnLife | null = null;
     let drift: PaintedDrift | null = null;
     let snowLevel = weatherRef.current === "heavy" ? 1 : weatherRef.current === "light" ? 0.42 : 0;
     let stopped = false;
@@ -154,12 +157,20 @@ export function ExteriorWeather({
         canvas.dataset.cottageMask = "1";
       });
     }
+    if (autumn) {
+      void loadAutumnMask().then((mask) => {
+        if (stopped || !mask) return;
+        autumnLife = createAutumnLife(mask);
+        exterior = mask.outdoor;
+        canvas.dataset.autumnMask = "1";
+      });
+    }
 
     const image = new Image();
     image.src = plateSrc;
     void image.decode().then(async () => {
       if (stopped) return;
-      if (!garden && !paris && !cottage) {
+      if (!garden && !paris && !cottage && !autumn) {
         exterior = library
           ? await buildLibraryExterior(image)
           : cafe
@@ -172,7 +183,7 @@ export function ExteriorWeather({
       if (stopped) return;
       canvas.dataset.cloudDrift = drift ? drift.kind : "still";
     }).catch(() => {
-      if (!garden && !paris && !cottage) exterior = null;
+      if (!garden && !paris && !cottage && !autumn) exterior = null;
     });
 
     const tick = (now: number) => {
@@ -201,6 +212,9 @@ export function ExteriorWeather({
       if (cottage && cottageRain && pace > 0 && amount > 0) {
         drawCottageRain(view, cottageRain, dt * pace, amount, timeRef.current, now / 1000);
       }
+      if (autumn && autumnLife && pace > 0) {
+        drawAutumnLife(view, autumnLife, dt * pace, amount, timeRef.current, now / 1000);
+      }
       if (garden && exterior && pace > 0 && amount > 0) {
         view.save();
         clipGarden(view);
@@ -210,7 +224,7 @@ export function ExteriorWeather({
         view.restore();
       }
       clipOpenings(view, spec.openings);
-      if (!garden && !paris && !cottage && exterior && pace > 0 && amount > 0 && spec.precip === "rain") {
+      if (!garden && !paris && !cottage && !autumn && exterior && pace > 0 && amount > 0 && spec.precip === "rain") {
         if (softRain) {
           drawLibraryRain(view, libraryDrops, dt * pace, amount, timeRef.current, now / 1000, cafe);
           drawLibraryBeads(view, libraryBeads, dt * pace, amount, cafe);
@@ -225,7 +239,7 @@ export function ExteriorWeather({
       }
       if (exterior && drift) drawPaintedDrift(view, drift, now / 1000, pace, sky);
       if (exterior && pace > 0 && stars.length > 0 && timeRef.current === "night") drawStars(view, stars, now / 1000, sky);
-      if (exterior && pace > 0 && motes.length > 0) drawMotes(view, motes, dt * pace, spec.drift, sky);
+      if (!autumn && exterior && pace > 0 && motes.length > 0) drawMotes(view, motes, dt * pace, spec.drift, sky);
       view.restore();
       if (exterior) {
         view.globalCompositeOperation = "destination-in";
