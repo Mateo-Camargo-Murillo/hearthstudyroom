@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type MutableRefObject, type RefObject } from "react";
 import { drawGlassDrop } from "@/components/study/glass-drop";
+import { buildParisMasks, createParisLife, drawParisWeather, type ParisLife } from "@/components/study/paris-atmosphere";
 import { atmosphereFor, lightFor, type Opening, type SkyWeather, type TimeOfDay } from "@/lib/atmosphere";
 import type { LifeMotion } from "@/components/study/midnight-life";
 
@@ -67,20 +68,24 @@ export function ExteriorWeather({
   motion,
   time,
   plateSrc,
+  clouds = "clear",
 }: {
   roomId: string;
   weather: SkyWeather;
   motion: LifeMotion;
   time: TimeOfDay;
   plateSrc: string;
+  clouds?: SkyWeather;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const weatherRef = useRef(weather);
   const motionRef = useRef(motion);
   const timeRef = useRef(time);
+  const cloudsRef = useRef(clouds);
   weatherRef.current = weather;
   motionRef.current = motion;
   timeRef.current = time;
+  cloudsRef.current = clouds;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -94,9 +99,10 @@ export function ExteriorWeather({
     const cafe = roomId === "night-cafe";
     const cabin = roomId === "snowy-cabin";
     const garden = roomId === "japanese-garden";
+    const paris = roomId === "paris-apartment";
     const softRain = library || cafe;
-    const drops = spec.precip === "rain" && !softRain && !garden ? seedRain(spec.openings, spec.gain) : [];
-    const beads = spec.precip === "rain" && !softRain && !garden ? seedBeads(spec.openings) : [];
+    const drops = spec.precip === "rain" && !softRain && !garden && !paris ? seedRain(spec.openings, spec.gain) : [];
+    const beads = spec.precip === "rain" && !softRain && !garden && !paris ? seedBeads(spec.openings) : [];
     const libraryDrops = softRain ? seedLibraryRain(roomId) : [];
     const libraryBeads = softRain ? seedLibraryBeads(roomId) : [];
     const gardenDrops = garden ? seedGardenRain() : [];
@@ -106,6 +112,7 @@ export function ExteriorWeather({
     const motes = seedMotes(spec.openings, spec.drift);
     const stars = spec.precip === "cloud" ? seedStars(spec.openings) : [];
     let exterior: HTMLCanvasElement | null = null;
+    let parisLife: ParisLife | null = null;
     let drift: PaintedDrift | null = null;
     let snowLevel = weatherRef.current === "heavy" ? 1 : weatherRef.current === "light" ? 0.42 : 0;
     let stopped = false;
@@ -126,12 +133,19 @@ export function ExteriorWeather({
     if (canvas.parentElement) observer.observe(canvas.parentElement);
 
     if (garden) exterior = buildGardenExterior();
+    if (paris) {
+      void buildParisMasks().then((masks) => {
+        if (stopped || !masks) return;
+        parisLife = createParisLife(masks);
+        canvas.dataset.parisMasks = "1";
+      });
+    }
 
     const image = new Image();
     image.src = plateSrc;
     void image.decode().then(async () => {
       if (stopped) return;
-      if (!garden) {
+      if (!garden && !paris) {
         exterior = library
           ? await buildLibraryExterior(image)
           : cafe
@@ -144,7 +158,7 @@ export function ExteriorWeather({
       if (stopped) return;
       canvas.dataset.cloudDrift = drift ? drift.kind : "still";
     }).catch(() => {
-      if (!garden) exterior = null;
+      if (!garden && !paris) exterior = null;
     });
 
     const tick = (now: number) => {
@@ -158,6 +172,7 @@ export function ExteriorWeather({
       frames += pace > 0 ? 1 : 0;
       canvas.dataset.lifeFrames = String(frames);
       canvas.dataset.weather = sky;
+      canvas.dataset.clouds = cloudsRef.current;
       canvas.dataset.precip = spec.precip;
 
       const placed = coverOf(canvas);
@@ -166,6 +181,9 @@ export function ExteriorWeather({
       view.setTransform(placed.dpr * placed.scale, 0, 0, placed.dpr * placed.scale, placed.dpr * placed.offsetX, placed.dpr * placed.offsetY);
 
       view.save();
+      if (paris && parisLife && pace > 0) {
+        drawParisWeather(view, parisLife, dt * pace, sky, cloudsRef.current, timeRef.current, now / 1000);
+      }
       if (garden && exterior && pace > 0 && amount > 0) {
         view.save();
         clipGarden(view);
@@ -175,7 +193,7 @@ export function ExteriorWeather({
         view.restore();
       }
       clipOpenings(view, spec.openings);
-      if (!garden && exterior && pace > 0 && amount > 0 && spec.precip === "rain") {
+      if (!garden && !paris && exterior && pace > 0 && amount > 0 && spec.precip === "rain") {
         if (softRain) {
           drawLibraryRain(view, libraryDrops, dt * pace, amount, timeRef.current, now / 1000, cafe);
           drawLibraryBeads(view, libraryBeads, dt * pace, amount, cafe);

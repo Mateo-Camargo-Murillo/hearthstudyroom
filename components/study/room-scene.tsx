@@ -14,6 +14,7 @@ export function RoomScene({
   priority = false,
   motion = "on",
   weather = "light",
+  clouds = "clear",
   time = null,
   bedroomPlates,
 }: {
@@ -21,6 +22,7 @@ export function RoomScene({
   priority?: boolean;
   motion?: LifeMotion;
   weather?: SkyWeather;
+  clouds?: SkyWeather;
   time?: TimeOfDay | null;
   bedroomPlates?: RoomPlates;
 }) {
@@ -41,7 +43,7 @@ export function RoomScene({
   const fade = canFade && motion === "on";
 
   return (
-    <div className="absolute inset-0 overflow-hidden bg-[#120c09]" aria-hidden data-room={room.id} data-time={light.active} data-weather={weather} data-native={spec.native} data-plate={shown}>
+    <div className="absolute inset-0 overflow-hidden bg-[#120c09]" aria-hidden data-room={room.id} data-time={light.active} data-weather={weather} data-clouds={room.id === "paris-apartment" ? clouds : undefined} data-native={spec.native} data-plate={shown}>
       {plates.map((plate) => (
         <Image
           key={plate.time}
@@ -55,7 +57,7 @@ export function RoomScene({
         />
       ))}
       <AtmosphereTint roomId={room.id} time={time} plateSrc={plateSrc} />
-      <ExteriorWeather roomId={room.id} weather={weather} motion={motion} time={light.active} plateSrc={plateSrc} />
+      <ExteriorWeather roomId={room.id} weather={weather} clouds={room.id === "paris-apartment" ? clouds : "clear"} motion={motion} time={light.active} plateSrc={plateSrc} />
       {snowyCabin && <CabinFire motion={motion} plateSrc={plateSrc} />}
       {!livingLibrary && (
         <div
