@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import { BedroomRain } from "@/components/study/bedroom-rain";
 import { BedroomSteam } from "@/components/study/bedroom-steam";
-import { CabinFire } from "@/components/study/cabin-fire";
 import { MidnightLibraryLife, type LifeMotion } from "@/components/study/midnight-life";
 import { AtmosphereTint, ExteriorWeather, HotDrinkSteam } from "@/components/study/room-atmosphere";
 import type { RoomPlates } from "@/lib/bedroom-plates";
@@ -27,7 +26,6 @@ export function RoomScene({
   const room = getRoom(roomId) ?? getRoom("rainy-bedroom")!;
   const livingLibrary = room.id === "midnight-library";
   const rainyBedroom = room.id === "rainy-bedroom";
-  const snowyCabin = room.id === "snowy-cabin";
   const light = lightFor(room.id, time);
   const spec = atmosphereFor(room.id);
   const plates = bedroomPlatesFor(room.id, room.image, bedroomPlates);
@@ -56,7 +54,6 @@ export function RoomScene({
       ))}
       <AtmosphereTint roomId={room.id} time={time} plateSrc={plateSrc} />
       <ExteriorWeather roomId={room.id} weather={weather} motion={motion} time={light.active} plateSrc={plateSrc} />
-      {snowyCabin && <CabinFire motion={motion} plateSrc={plateSrc} />}
       {!livingLibrary && (
         <div
           className="lamp-wash pointer-events-none absolute size-40 -translate-x-1/2 -translate-y-1/2 rounded-full"
