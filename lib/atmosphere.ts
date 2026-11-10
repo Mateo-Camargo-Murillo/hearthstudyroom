@@ -109,7 +109,7 @@ export const ATMOSPHERE: Record<string, RoomAtmosphere> = {
     native: "night",
     precip: "rain",
     labels: RAIN_LABELS,
-    openings: [{ shape: "rect", x0: 600, y0: 145, x1: 1060, y1: 455 }],
+    openings: [{ shape: "rect", x0: 600, y0: 140, x1: 970, y1: 500 }],
     gain: 1.25,
     steam: [
       { x: 560, y: 468 },
