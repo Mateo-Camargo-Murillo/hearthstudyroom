@@ -4,6 +4,7 @@ import { useEffect, useRef, type MutableRefObject, type RefObject } from "react"
 import { drawGlassDrop } from "@/components/study/glass-drop";
 import { createAutumnLife, drawAutumnLife, loadAutumnMask, type AutumnLife } from "@/components/study/autumn-atmosphere";
 import { createCottageRain, drawCottageRain, gradeCottageNight, loadCottageMask, type CottageRain } from "@/components/study/cottage-atmosphere";
+import { createHogwartsScene, drawHogwarts, releaseHogwarts, type HogwartsScene } from "@/components/study/hogwarts-atmosphere";
 import { createOceanScene, drawOcean, releaseOcean, type OceanScene } from "@/components/study/ocean-atmosphere";
 import { buildParisMasks, createParisLife, drawParisWeather, type ParisLife } from "@/components/study/paris-atmosphere";
 import { atmosphereFor, lightFor, type Opening, type SkyWeather, type TimeOfDay } from "@/lib/atmosphere";
@@ -109,6 +110,7 @@ export function ExteriorWeather({
     const cottage = roomId === "forest-cottage";
     const autumn = roomId === "autumn-library";
     const ocean = roomId === "ocean-view";
+    const castle = roomId === "hogwarts";
     const softRain = library || cafe;
     const drops = spec.precip === "rain" && !softRain && !garden && !paris && !cottage && !autumn && !ocean ? seedRain(spec.openings, spec.gain) : [];
     const beads = spec.precip === "rain" && !softRain && !garden && !paris && !cottage && !autumn && !ocean ? seedBeads(spec.openings) : [];
@@ -125,6 +127,7 @@ export function ExteriorWeather({
     let cottageRain: CottageRain | null = null;
     let autumnLife: AutumnLife | null = null;
     let oceanScene: OceanScene | null = null;
+    let castleScene: HogwartsScene | null = null;
     let drift: PaintedDrift | null = null;
     let snowLevel = weatherRef.current === "heavy" ? 1 : weatherRef.current === "light" ? 0.42 : 0;
     let stopped = false;
@@ -183,6 +186,16 @@ export function ExteriorWeather({
         canvas.dataset.ocean = oceanScene ? "1" : "0";
         return;
       }
+      if (castle) {
+        castleScene = await createHogwartsScene(image);
+        if (stopped) {
+          releaseHogwarts(castleScene);
+          castleScene = null;
+          return;
+        }
+        canvas.dataset.hogwarts = castleScene ? "1" : "0";
+        return;
+      }
       if (!garden && !paris && !cottage && !autumn) {
         exterior = library
           ? await buildLibraryExterior(image)
@@ -223,6 +236,10 @@ export function ExteriorWeather({
         drawOcean(view, oceanScene, dt * pace);
         canvas.dataset.oceanClock = oceanScene.clock.toFixed(2);
       }
+      if (castle && castleScene && pace > 0) {
+        drawHogwarts(view, castleScene, dt * pace);
+        canvas.dataset.hogwartsClock = castleScene.clock.toFixed(2);
+      }
       if (paris && parisLife && pace > 0) {
         drawParisWeather(view, parisLife, dt * pace, sky, cloudsRef.current, timeRef.current, now / 1000);
       }
@@ -258,7 +275,7 @@ export function ExteriorWeather({
       if (exterior && pace > 0 && stars.length > 0 && timeRef.current === "night") drawStars(view, stars, now / 1000, sky);
       if (!autumn && exterior && pace > 0 && motes.length > 0) drawMotes(view, motes, dt * pace, spec.drift, sky);
       view.restore();
-      if (!ocean && exterior) {
+      if (!ocean && !castle && exterior) {
         view.globalCompositeOperation = "destination-in";
         view.drawImage(exterior, 0, 0);
         view.globalCompositeOperation = "source-over";
@@ -271,6 +288,7 @@ export function ExteriorWeather({
       cancelAnimationFrame(handle);
       observer.disconnect();
       releaseOcean(oceanScene);
+      releaseHogwarts(castleScene);
     };
   }, [plateSrc, roomId]);
 
