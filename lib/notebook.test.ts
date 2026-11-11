@@ -1,50 +1,47 @@
 import { describe, expect, it } from "vitest";
-import { notebookPages, notebookTurn, orderNotebookTasks, NOTEBOOK_LINES } from "@/lib/notebook";
+import { groupDeskTasks, parseNotebook } from "@/lib/notebook";
 import type { Task } from "@/lib/types";
 
 function task(partial: Partial<Task> & Pick<Task, "id" | "title" | "completed" | "position">): Task {
   return {
-    completedAt: partial.completed ? "2026-01-02T00:00:00.000Z" : null,
+    completedAt: partial.completed ? "2026-11-02T00:00:00.000Z" : null,
     priority: null,
     dueOn: null,
     listName: null,
-    createdAt: "2026-01-01T00:00:00.000Z",
+    createdAt: "2026-11-01T00:00:00.000Z",
     ...partial,
   };
 }
 
-describe("orderNotebookTasks", () => {
-  it("keeps unfinished tasks above finished ones and preserves due dates", () => {
-    const tasks = [
-      task({ id: "done", title: "Read", completed: true, position: 1, dueOn: "2026-11-12" }),
-      task({ id: "later", title: "Write", completed: false, position: 3, dueOn: "2026-11-20" }),
-      task({ id: "first", title: "Outline", completed: false, position: 2 }),
-    ];
-    const ordered = orderNotebookTasks(tasks);
-    expect(ordered.map((item) => item.id)).toEqual(["first", "later", "done"]);
-    expect(ordered[1]?.dueOn).toBe("2026-11-20");
-    expect(ordered[2]?.completed).toBe(true);
+describe("groupDeskTasks", () => {
+  it("splits today, outstanding, and finished without copying records", () => {
+    const dueToday = task({ id: "today", title: "Review", completed: false, position: 2, dueOn: "2026-11-11" });
+    const overdue = task({ id: "over", title: "Draft", completed: false, position: 1, dueOn: "2026-11-10" });
+    const later = task({ id: "later", title: "Revise", completed: false, position: 3, dueOn: "2026-11-20" });
+    const open = task({ id: "open", title: "Read", completed: false, position: 4 });
+    const done = task({ id: "done", title: "Outline", completed: true, position: 5, dueOn: "2026-11-11" });
+    const grouped = groupDeskTasks([later, done, dueToday, open, overdue], "2026-11-11");
+    expect(grouped.today.map((item) => item.id)).toEqual(["over", "today"]);
+    expect(grouped.outstanding.map((item) => item.id)).toEqual(["later", "open"]);
+    expect(grouped.finished.map((item) => item.id)).toEqual(["done"]);
+    expect(grouped.today[1]).toBe(dueToday);
   });
 });
 
-describe("notebookTurn", () => {
-  it("moves a two-page spread onto the next leaf", () => {
-    expect(notebookTurn(3, 2, 0, 1)).toBe(2);
-    expect(notebookTurn(3, 2, 2, -1)).toBe(0);
-    expect(notebookTurn(2, 2, 0, 1)).toBe(0);
-    expect(notebookTurn(3, 1, 0, 1)).toBe(1);
-    expect(notebookTurn(3, 1, 2, 1)).toBe(2);
-  });
-});
-
-describe("notebookPages", () => {
-  it("turns extra tasks onto the next page", () => {
-    const tasks = Array.from({ length: NOTEBOOK_LINES + 2 }, (_, index) =>
-      task({ id: `t${index}`, title: `Task ${index}`, completed: false, position: index + 1 }),
-    );
-    const pages = notebookPages(tasks);
-    expect(pages).toHaveLength(2);
-    expect(pages[0]).toHaveLength(NOTEBOOK_LINES);
-    expect(pages[1]?.map((item) => item.id)).toEqual(["t7", "t8"]);
+describe("parseNotebook", () => {
+  it("keeps subjects and the notes that belong to them", () => {
+    const parsed = parseNotebook({
+      subjects: [{ id: "bio", name: "Biology", createdAt: "2026-11-01T00:00:00.000Z" }],
+      notes: [
+        { id: "n1", subjectId: "bio", title: "Cells", body: "Membranes.", createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z" },
+        { id: "n2", subjectId: "missing", title: "Orphan", body: "Drop me.", createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z" },
+      ],
+      plan: "Chapter 4",
+      reflections: [{ id: "r1", body: "The quiet hour helped.", createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z" }],
+    });
+    expect(parsed.subjects.map((subject) => subject.name)).toEqual(["Biology"]);
+    expect(parsed.notes.map((note) => note.id)).toEqual(["n1"]);
+    expect(parsed.plan).toBe("Chapter 4");
+    expect(parsed.reflections[0]?.body).toBe("The quiet hour helped.");
   });
 });

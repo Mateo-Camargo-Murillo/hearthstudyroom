@@ -68,7 +68,7 @@ import {
 import { DEFAULT_PREFERENCES, type Entitlement, type Preferences, type StudySession, type Task, type Viewer } from "@/lib/types";
 import { RoomScene } from "@/components/study/room-scene";
 import { StudyNotebook } from "@/components/study/study-notebook";
-import { formatTaskDue } from "@/lib/notebook";
+import { formatTaskDue, groupDeskTasks, notesKey, parseNotebook, resolveNotebook, saveNotebook, type NotebookData } from "@/lib/notebook";
 import type { RoomPlateMap } from "@/lib/bedroom-plates";
 import { atmosphereFor, type SkyWeather, type TimeOfDay } from "@/lib/atmosphere";
 
@@ -116,6 +116,7 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
   const [musicVolume, setMusicVolume] = useState(0.6);
   const [panel, setPanel] = useState<"timer" | "sounds" | "tasks" | "rooms" | "music" | "settings" | null>(null);
   const [notebookOpen, setNotebookOpen] = useState(false);
+  const [notebook, setNotebook] = useState<NotebookData | null>(null);
   const [upgrade, setUpgrade] = useState<string | null>(null);
   const [intervalChoice, setIntervalChoice] = useState<"month" | "year">("year");
   const [now, setNow] = useState(() => Date.now());
@@ -165,6 +166,7 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
       }
       setPrefs(withResolvedRooms(preferences));
       setTasks(nextTasks);
+      setNotebook(resolveNotebook(next.user?.id ?? null));
       setGuestSessions(sessions);
       const config = timerConfigFor(preferences, true);
       const stored = loadTimerSnapshot<Partial<TimerSnapshot>>();
@@ -175,6 +177,7 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
       setReady(true);
     } catch {
       setError("The room could not be opened. Check the connection and try again.");
+      setNotebook((current) => current ?? resolveNotebook(null));
       setReady(true);
     }
   }, []);
@@ -258,6 +261,26 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
     const state: GuestState = { tasks, preferences: prefs, sessions: guestSessions };
     saveGuest(state);
   }, [tasks, prefs, guestSessions, ready, user]);
+
+  useEffect(() => {
+    if (!ready || !notebook) return;
+    saveNotebook(user?.id ?? null, notebook);
+  }, [notebook, ready, user]);
+
+  useEffect(() => {
+    if (!ready) return;
+    const key = notesKey(user?.id ?? null);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== key || !event.newValue) return;
+      try {
+        setNotebook(parseNotebook(JSON.parse(event.newValue) as unknown));
+      } catch {
+        return;
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [ready, user]);
 
   useEffect(() => {
     if (!ready || user) return;
@@ -664,7 +687,18 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
     setFocusMode(true);
     setDeskHidden(false);
     setPanel(null);
+    setNotebookOpen(false);
     setTimerHidden(false);
+  }
+
+  function openTool(next: "timer" | "sounds" | "tasks" | "rooms" | "music" | "settings") {
+    setNotebookOpen(false);
+    setPanel((current) => (current === next ? null : next));
+  }
+
+  function openNotebook() {
+    setPanel(null);
+    setNotebookOpen((open) => !open);
   }
 
   const upgradeRoom = ROOMS.find((item) => item.name === upgrade);
@@ -700,11 +734,8 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
       {showDesk && notebookOpen && (
         <StudyNotebook
           tasks={tasks}
-          onAdd={addTask}
-          onToggle={(task) => void toggleTask(task)}
-          onRename={(task, title) => void renameTask(task, title)}
-          onRemove={(task) => void removeTask(task)}
-          onSchedule={(task, dueOn) => void scheduleTask(task, dueOn)}
+          notebook={notebook ?? { subjects: [], notes: [], plan: "", reflections: [] }}
+          onChange={setNotebook}
           onClose={() => setNotebookOpen(false)}
         />
       )}
@@ -714,7 +745,7 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
           <Link href="/" className="font-heading text-xl drop-shadow-[0_2px_8px_rgba(0,0,0,0.7)]">Hearth</Link>
           <span className="truncate text-sm text-[#f6efe4]/80 drop-shadow">{room.name}</span>
           <div className="plaque ml-auto flex items-center gap-0.5 rounded-full p-1" aria-label="Room controls">
-            <HeaderControl label="Settings" pressed={panel === "settings"} onClick={() => setPanel((current) => current === "settings" ? null : "settings")}><Settings className="size-4" /></HeaderControl>
+            <HeaderControl label="Settings" pressed={panel === "settings"} onClick={() => openTool("settings")}><Settings className="size-4" /></HeaderControl>
             <HeaderControl label="Focus mode" onClick={enterFocus}><Focus className="size-4" /></HeaderControl>
             <HeaderControl label="Full screen" onClick={() => void toggleFullscreen()}><Expand className="size-4" /></HeaderControl>
             <HeaderControl label={audioState === "running" ? "Mute the room" : "Turn sound on"} pressed={audioState === "running"} onClick={onSpeaker}>
@@ -849,19 +880,7 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
                 </div>
               )}
               {panel === "tasks" && (
-                <div className="space-y-3">
-                  <p className="font-heading text-2xl">On the desk</p>
-                  <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); void addTask(); }}>
-                    <Input id="new-task" name="title" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="One small thing" aria-label="New task" className="h-10 border-[#6b5344] bg-[#2a1d14] text-[#f6efe4]" />
-                    <Button className="h-10" type="submit">Add</Button>
-                  </form>
-                  {tasks.length === 0 && <p className="text-sm text-[#f6efe4]/70">Nothing on the desk yet. Add one small thing to begin.</p>}
-                  <ul className="space-y-2">
-                    {tasks.map((task) => (
-                      <DeskTaskRow key={task.id} task={task} onToggle={toggleTask} onRename={renameTask} onRemove={removeTask} />
-                    ))}
-                  </ul>
-                </div>
+                <TaskPanel tasks={tasks} draft={draft} onDraft={setDraft} onAdd={() => void addTask()} onToggle={toggleTask} onRename={renameTask} onRemove={removeTask} onSchedule={scheduleTask} />
               )}
               {panel === "music" && (
                 <div className="space-y-3">
@@ -1027,17 +1046,17 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
                   expanded={timerExpanded}
                   onToggle={toggleTimer}
                   onReset={onReset}
-                  onOpen={() => setPanel((current) => current === "timer" ? null : "timer")}
+                  onOpen={() => openTool("timer")}
                   onExpanded={setTimerDock}
                 />
               </div>
               <nav className="plaque flex max-w-full items-center gap-0.5 overflow-x-auto rounded-[1.7rem] p-1" aria-label="Study controls">
-                <DockButton label="Study timer" short="Timer" pressed={panel === "timer"} onClick={() => setPanel((current) => current === "timer" ? null : "timer")}><Timer className="size-4" /></DockButton>
-                <DockButton label="Music" short="Music" pressed={panel === "music"} onClick={() => { if (!musicOn) { void chooseMusic(musicId); setPanel("music"); return; } setPanel((current) => current === "music" ? null : "music"); }}><Music2 className="size-4" /></DockButton>
-                <DockButton label="Weather & Atmosphere" short="Weather" pressed={panel === "sounds"} onClick={() => setPanel((current) => current === "sounds" ? null : "sounds")}><CloudRain className="size-4" /></DockButton>
-                <DockButton label="Tasks" short="Tasks" pressed={panel === "tasks"} onClick={() => setPanel((current) => current === "tasks" ? null : "tasks")}><ListTodo className="size-4" /></DockButton>
-                <DockButton label="Notebook" short="Notes" pressed={notebookOpen} onClick={() => setNotebookOpen((open) => !open)}><BookOpen className="size-4" /></DockButton>
-                <DockButton label="Study rooms" short="Rooms" pressed={panel === "rooms"} onClick={() => setPanel((current) => current === "rooms" ? null : "rooms")}><LayoutGrid className="size-4" /></DockButton>
+                <DockButton label="Study timer" short="Timer" pressed={panel === "timer"} onClick={() => openTool("timer")}><Timer className="size-4" /></DockButton>
+                <DockButton label="Music" short="Music" pressed={panel === "music"} onClick={() => { if (!musicOn) { void chooseMusic(musicId); setNotebookOpen(false); setPanel("music"); return; } openTool("music"); }}><Music2 className="size-4" /></DockButton>
+                <DockButton label="Weather & Atmosphere" short="Weather" pressed={panel === "sounds"} onClick={() => openTool("sounds")}><CloudRain className="size-4" /></DockButton>
+                <DockButton label="Tasks" short="Tasks" pressed={panel === "tasks"} onClick={() => openTool("tasks")}><ListTodo className="size-4" /></DockButton>
+                <DockButton label="Notebook" short="Notes" pressed={notebookOpen} onClick={openNotebook}><BookOpen className="size-4" /></DockButton>
+                <DockButton label="Study rooms" short="Rooms" pressed={panel === "rooms"} onClick={() => openTool("rooms")}><LayoutGrid className="size-4" /></DockButton>
                 <DockButton label="Study statistics" short="Stats" pressed={false} href="/dashboard"><BarChart3 className="size-4" /></DockButton>
                 <button type="button" className="grid h-12 w-8 shrink-0 place-items-center rounded-xl text-[#e7c27a] hover:bg-white/10" onClick={() => setMenu(false)} aria-label="Hide menu">
                   <ChevronDown className="size-4" />
@@ -1098,16 +1117,67 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
   );
 }
 
+function TaskPanel({
+  tasks,
+  draft,
+  onDraft,
+  onAdd,
+  onToggle,
+  onRename,
+  onRemove,
+  onSchedule,
+}: {
+  tasks: Task[];
+  draft: string;
+  onDraft: (value: string) => void;
+  onAdd: () => void;
+  onToggle: (task: Task) => void;
+  onRename: (task: Task, title: string) => void;
+  onRemove: (task: Task) => void;
+  onSchedule: (task: Task, dueOn: string | null) => void;
+}) {
+  const grouped = groupDeskTasks(tasks);
+  const groups = [
+    ["today", "Today", "Nothing is due today.", grouped.today],
+    ["outstanding", "Outstanding", "Nothing else is waiting.", grouped.outstanding],
+    ["finished", "Finished", "", grouped.finished],
+  ] as const;
+  return (
+    <div className="space-y-3">
+      <p className="font-heading text-2xl">Tasks</p>
+      <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); onAdd(); }}>
+        <Input id="new-task" name="title" value={draft} onChange={(event) => onDraft(event.target.value)} placeholder="One small thing" aria-label="New task" className="h-10 border-[#6b5344] bg-[#2a1d14] text-[#f6efe4]" />
+        <Button className="h-10" type="submit">Add</Button>
+      </form>
+      {tasks.length === 0 && <p className="text-sm text-[#f6efe4]/70">Nothing on the desk yet. Add one small thing to begin.</p>}
+      {tasks.length > 0 && groups.map(([id, label, empty, items]) => items.length === 0 && !empty ? null : (
+        <section key={id} data-task-group={id}>
+          <h3 className="text-xs tracking-wide text-[#f6efe4]/60">{label}</h3>
+          {items.length === 0 ? <p className="mt-1 text-sm text-[#f6efe4]/70">{empty}</p> : (
+            <ul className="mt-1 space-y-2">
+              {items.map((task) => (
+                <DeskTaskRow key={task.id} task={task} onToggle={onToggle} onRename={onRename} onRemove={onRemove} onSchedule={onSchedule} />
+              ))}
+            </ul>
+          )}
+        </section>
+      ))}
+    </div>
+  );
+}
+
 function DeskTaskRow({
   task,
   onToggle,
   onRename,
   onRemove,
+  onSchedule,
 }: {
   task: Task;
   onToggle: (task: Task) => void;
   onRename: (task: Task, title: string) => void;
   onRemove: (task: Task) => void;
+  onSchedule: (task: Task, dueOn: string | null) => void;
 }) {
   const [title, setTitle] = useState(task.title);
   const focused = useRef(false);
@@ -1139,7 +1209,14 @@ function DeskTaskRow({
           }}
           className={`w-full bg-transparent text-sm outline-none ${task.completed ? "text-[#f6efe4]/50 line-through" : ""}`}
         />
-        {task.dueOn && <p className="text-xs text-[#f6efe4]/55">Due {formatTaskDue(task.dueOn)}</p>}
+        {!task.completed ? (
+          <label className="mt-1 flex items-center gap-2 text-xs text-[#f6efe4]/55">
+            <span>Due</span>
+            <input type="date" value={task.dueOn ?? ""} aria-label={`Due date for ${task.title}`} onChange={(event) => void onSchedule(task, event.target.value || null)} className="bg-transparent" />
+          </label>
+        ) : task.dueOn ? (
+          <p className="mt-1 text-xs text-[#f6efe4]/45">Due {formatTaskDue(task.dueOn)}</p>
+        ) : null}
       </div>
       <button type="button" className="text-xs text-[#f6efe4]/60" onClick={() => void onRemove(task)} aria-label={`Remove ${task.title}`}>Remove</button>
     </li>
