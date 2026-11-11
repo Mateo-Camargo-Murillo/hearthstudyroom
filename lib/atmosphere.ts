@@ -170,5 +170,6 @@ export function lightFor(roomId: string, time: TimeOfDay | null) {
   const active = time ?? spec.native;
   // The cottage night painting is still a dusk forest. Grade only the view through the window.
   const exteriorShade = roomId === "forest-cottage" && active === "night" ? 0.32 : null;
-  return { active, lamp: 1, shadow: 1, tint: null as string | null, veil: null as string | null, exteriorShade };
+  const lamp = roomId === "hogwarts" ? 0 : 1;
+  return { active, lamp, shadow: 1, tint: null as string | null, veil: null as string | null, exteriorShade };
 }
