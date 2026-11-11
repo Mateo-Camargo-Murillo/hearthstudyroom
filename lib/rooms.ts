@@ -131,7 +131,7 @@ export const ROOMS: Room[] = [
     description: "A picnic bench on the hill, and the castle across the lake.",
     premium: true,
     weather: "stars",
-    image: "/rooms/hogwarts-picnic.webp",
+    image: "/rooms/hogwarts-picnic.jpg",
     window: { top: "0%", left: "18%", width: "70%", height: "62%" },
     lamp: { left: "50%", top: "80%" },
   },
