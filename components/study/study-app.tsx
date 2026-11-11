@@ -12,6 +12,7 @@ import {
   Expand,
   Focus,
   LayoutGrid,
+  BookOpen,
   ListTodo,
   Lock,
   Moon,
@@ -66,6 +67,8 @@ import {
 } from "@/lib/timer";
 import { DEFAULT_PREFERENCES, type Entitlement, type Preferences, type StudySession, type Task, type Viewer } from "@/lib/types";
 import { RoomScene } from "@/components/study/room-scene";
+import { StudyNotebook } from "@/components/study/study-notebook";
+import { formatTaskDue } from "@/lib/notebook";
 import type { RoomPlateMap } from "@/lib/bedroom-plates";
 import { atmosphereFor, type SkyWeather, type TimeOfDay } from "@/lib/atmosphere";
 
@@ -112,6 +115,7 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
   const [musicOn, setMusicOn] = useState(false);
   const [musicVolume, setMusicVolume] = useState(0.6);
   const [panel, setPanel] = useState<"timer" | "sounds" | "tasks" | "rooms" | "music" | "settings" | null>(null);
+  const [notebookOpen, setNotebookOpen] = useState(false);
   const [upgrade, setUpgrade] = useState<string | null>(null);
   const [intervalChoice, setIntervalChoice] = useState<"month" | "year">("year");
   const [now, setNow] = useState(() => Date.now());
@@ -254,6 +258,21 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
     const state: GuestState = { tasks, preferences: prefs, sessions: guestSessions };
     saveGuest(state);
   }, [tasks, prefs, guestSessions, ready, user]);
+
+  useEffect(() => {
+    if (!ready || user) return;
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== "hearth.guest.v1" || !event.newValue) return;
+      try {
+        const parsed = JSON.parse(event.newValue) as Partial<GuestState>;
+        if (Array.isArray(parsed.tasks)) setTasks(parsed.tasks);
+      } catch {
+        return;
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [ready, user]);
 
   useEffect(() => {
     if (!ready || !user) return;
@@ -523,16 +542,23 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
     setPrefs({ ...current, activeSounds });
   }
 
-  async function addTask() {
-    const title = draft.trim();
-    if (!title) return;
+  async function addTask(titleInput?: string) {
+    const title = (titleInput ?? draft).trim().replace(/\s+/g, " ");
+    if (!title || title.length > 140) return false;
     if (!user) {
-      setTasks((current) => [
-        { id: crypto.randomUUID(), title, completed: false, completedAt: null, priority: null, dueOn: null, listName: null, position: current.length + 1, createdAt: new Date().toISOString() },
-        ...current,
-      ]);
-      setDraft("");
-      return;
+      if (tasks.length >= 200) {
+        toast("The desk is full. Finish or remove a task before adding another.");
+        return false;
+      }
+      setTasks((current) => {
+        const position = current.reduce((max, item) => Math.max(max, item.position), 0) + 1;
+        return [
+          { id: crypto.randomUUID(), title, completed: false, completedAt: null, priority: null, dueOn: null, listName: null, position, createdAt: new Date().toISOString() },
+          ...current,
+        ];
+      });
+      if (titleInput == null) setDraft("");
+      return true;
     }
     const response = await fetch("/api/tasks", {
       method: "POST",
@@ -542,10 +568,11 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
     const payload = (await response.json()) as { task?: Task; message?: string };
     if (!response.ok || !payload.task) {
       toast(payload.message ?? "The task could not be added.");
-      return;
+      return false;
     }
     setTasks((current) => [...current, payload.task!]);
-    setDraft("");
+    if (titleInput == null) setDraft("");
+    return true;
   }
 
   async function toggleTask(task: Task) {
@@ -560,6 +587,48 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
     });
     const payload = (await response.json()) as { task?: Task };
     if (payload.task) setTasks((current) => current.map((item) => (item.id === task.id ? payload.task! : item)));
+  }
+
+  async function renameTask(task: Task, title: string) {
+    const next = title.trim().replace(/\s+/g, " ");
+    if (!next || next.length > 140 || next === task.title) return;
+    setTasks((current) => current.map((item) => (item.id === task.id ? { ...item, title: next } : item)));
+    if (!user) return;
+    const response = await fetch(`/api/tasks/${task.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: next }),
+    });
+    if (!response.ok) {
+      setTasks((current) => current.map((item) => (item.id === task.id ? task : item)));
+      toast("The task could not be renamed.");
+    }
+  }
+
+  async function removeTask(task: Task) {
+    setTasks((current) => current.filter((item) => item.id !== task.id));
+    if (!user) return;
+    const response = await fetch(`/api/tasks/${task.id}`, { method: "DELETE" });
+    if (!response.ok) {
+      setTasks((current) => current.some((item) => item.id === task.id) ? current : [...current, task]);
+      toast("The task could not be removed.");
+    }
+  }
+
+  async function scheduleTask(task: Task, dueOn: string | null) {
+    const nextDue = dueOn && /^\d{4}-\d{2}-\d{2}$/.test(dueOn) ? dueOn : null;
+    if (nextDue === task.dueOn) return;
+    setTasks((current) => current.map((item) => (item.id === task.id ? { ...item, dueOn: nextDue } : item)));
+    if (!user) return;
+    const response = await fetch(`/api/tasks/${task.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ dueOn: nextDue }),
+    });
+    if (!response.ok) {
+      setTasks((current) => current.map((item) => (item.id === task.id ? task : item)));
+      toast("The due date could not be saved.");
+    }
   }
 
   async function subscribe() {
@@ -627,6 +696,18 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
         time={timeOfDay}
         bedroomPlates={roomPlates?.[room.id]}
       />
+
+      {showDesk && notebookOpen && (
+        <StudyNotebook
+          tasks={tasks}
+          onAdd={addTask}
+          onToggle={(task) => void toggleTask(task)}
+          onRename={(task, title) => void renameTask(task, title)}
+          onRemove={(task) => void removeTask(task)}
+          onSchedule={(task, dueOn) => void scheduleTask(task, dueOn)}
+          onClose={() => setNotebookOpen(false)}
+        />
+      )}
 
       {showDesk && (
         <header className="absolute inset-x-0 top-0 z-20 flex items-center gap-2 px-3 py-3 md:px-5">
@@ -777,12 +858,7 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
                   {tasks.length === 0 && <p className="text-sm text-[#f6efe4]/70">Nothing on the desk yet. Add one small thing to begin.</p>}
                   <ul className="space-y-2">
                     {tasks.map((task) => (
-                      <li key={task.id} className="flex items-start gap-2 rounded-2xl border border-[#e7c27a]/20 px-3 py-2">
-                        <button className="mt-0.5 grid size-5 place-items-center rounded-full border border-[#e7c27a]/50" onClick={() => void toggleTask(task)} aria-label={task.completed ? "Mark incomplete" : "Mark complete"}>
-                          {task.completed && <Check className="size-3" />}
-                        </button>
-                        <span className={task.completed ? "text-sm text-[#f6efe4]/50 line-through" : "text-sm"}>{task.title}</span>
-                      </li>
+                      <DeskTaskRow key={task.id} task={task} onToggle={toggleTask} onRename={renameTask} onRemove={removeTask} />
                     ))}
                   </ul>
                 </div>
@@ -960,6 +1036,7 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
                 <DockButton label="Music" short="Music" pressed={panel === "music"} onClick={() => { if (!musicOn) { void chooseMusic(musicId); setPanel("music"); return; } setPanel((current) => current === "music" ? null : "music"); }}><Music2 className="size-4" /></DockButton>
                 <DockButton label="Weather & Atmosphere" short="Weather" pressed={panel === "sounds"} onClick={() => setPanel((current) => current === "sounds" ? null : "sounds")}><CloudRain className="size-4" /></DockButton>
                 <DockButton label="Tasks" short="Tasks" pressed={panel === "tasks"} onClick={() => setPanel((current) => current === "tasks" ? null : "tasks")}><ListTodo className="size-4" /></DockButton>
+                <DockButton label="Notebook" short="Notes" pressed={notebookOpen} onClick={() => setNotebookOpen((open) => !open)}><BookOpen className="size-4" /></DockButton>
                 <DockButton label="Study rooms" short="Rooms" pressed={panel === "rooms"} onClick={() => setPanel((current) => current === "rooms" ? null : "rooms")}><LayoutGrid className="size-4" /></DockButton>
                 <DockButton label="Study statistics" short="Stats" pressed={false} href="/dashboard"><BarChart3 className="size-4" /></DockButton>
                 <button type="button" className="grid h-12 w-8 shrink-0 place-items-center rounded-xl text-[#e7c27a] hover:bg-white/10" onClick={() => setMenu(false)} aria-label="Hide menu">
@@ -1018,6 +1095,54 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+function DeskTaskRow({
+  task,
+  onToggle,
+  onRename,
+  onRemove,
+}: {
+  task: Task;
+  onToggle: (task: Task) => void;
+  onRename: (task: Task, title: string) => void;
+  onRemove: (task: Task) => void;
+}) {
+  const [title, setTitle] = useState(task.title);
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!focused.current) setTitle(task.title);
+  }, [task.title]);
+  return (
+    <li className="flex items-start gap-2 rounded-2xl border border-[#e7c27a]/20 px-3 py-2" data-desk-task={task.id}>
+      <button className="mt-0.5 grid size-5 place-items-center rounded-full border border-[#e7c27a]/50" onClick={() => void onToggle(task)} aria-label={task.completed ? `Mark incomplete, ${task.title}` : `Mark complete, ${task.title}`}>
+        {task.completed && <Check className="size-3" />}
+      </button>
+      <div className="min-w-0 flex-1">
+        <input
+          value={title}
+          aria-label={`Edit ${task.title}`}
+          maxLength={140}
+          onFocus={() => {
+            focused.current = true;
+          }}
+          onChange={(event) => setTitle(event.target.value)}
+          onBlur={(event) => {
+            focused.current = false;
+            const next = event.currentTarget.value.trim().replace(/\s+/g, " ");
+            if (!next || next.length > 140) setTitle(task.title);
+            else void onRename(task, next);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.currentTarget.blur();
+          }}
+          className={`w-full bg-transparent text-sm outline-none ${task.completed ? "text-[#f6efe4]/50 line-through" : ""}`}
+        />
+        {task.dueOn && <p className="text-xs text-[#f6efe4]/55">Due {formatTaskDue(task.dueOn)}</p>}
+      </div>
+      <button type="button" className="text-xs text-[#f6efe4]/60" onClick={() => void onRemove(task)} aria-label={`Remove ${task.title}`}>Remove</button>
+    </li>
   );
 }
 
