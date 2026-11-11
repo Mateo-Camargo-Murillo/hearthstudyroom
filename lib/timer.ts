@@ -167,6 +167,27 @@ export function nextPhase(snapshot: TimerSnapshot): { phase: Phase; cycleFocuses
   return { phase: "focus", cycleFocuses: snapshot.cycleFocuses };
 }
 
+/** Move to the following Pomodoro session without counting the current one as finished. */
+export function skipPhase(snapshot: TimerSnapshot): TimerSnapshot {
+  if (snapshot.mode !== "pomodoro") return snapshot;
+  const upcoming = snapshot.phase === "focus" ? breakAfterSkippedFocus(snapshot) : nextPhase(snapshot);
+  const parked: TimerSnapshot = {
+    ...snapshot,
+    phase: upcoming.phase,
+    cycleFocuses: upcoming.cycleFocuses,
+    running: false,
+    endsAt: null,
+    remainingMs: 0,
+  };
+  parked.remainingMs = phaseDurationMs(parked);
+  return parked;
+}
+
+function breakAfterSkippedFocus(snapshot: TimerSnapshot): { phase: Phase; cycleFocuses: number } {
+  const earned = snapshot.cycleFocuses > 0 && snapshot.cycleFocuses % snapshot.longBreakInterval === 0;
+  return { phase: earned ? "long_break" : "short_break", cycleFocuses: snapshot.cycleFocuses };
+}
+
 export function completePhase(snapshot: TimerSnapshot, now: number, options?: { autoStart?: boolean }) {
   if (snapshot.mode === "custom") {
     const elapsedMs = phaseDurationMs(snapshot);

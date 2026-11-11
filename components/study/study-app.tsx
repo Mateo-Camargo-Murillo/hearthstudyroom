@@ -21,6 +21,7 @@ import {
   Play,
   RotateCcw,
   Settings,
+  SkipForward,
   Star,
   Sun,
   Timer,
@@ -61,6 +62,7 @@ import {
   readRemaining,
   resetTimer,
   setCustomMinutes,
+  skipPhase,
   setTimerMode,
   startTimer,
   type TimerSnapshot,
@@ -104,6 +106,7 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
   const [deskHidden, setDeskHidden] = useState(false);
   const [menuOpen, setMenuOpen] = useState(true);
   const [timerExpanded, setTimerExpanded] = useState(false);
+  const [skipConfirm, setSkipConfirm] = useState(false);
   const [timerHidden, setTimerHidden] = useState(false);
   const [motion, setMotion] = useState<MotionChoice>("on");
   const [weather, setWeather] = useState<SkyWeather>("light");
@@ -448,6 +451,38 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
     setTimer((snapshot) => resetTimer(snapshot));
   }
 
+  function requestSkip() {
+    const current = timerRef.current;
+    if (current.mode !== "pomodoro") return;
+    if (current.phase === "focus" && current.running) {
+      setSkipConfirm(true);
+      return;
+    }
+    commitSkip();
+  }
+
+  function commitSkip() {
+    const current = timerRef.current;
+    const stamp = Date.now();
+    if (current.phase === "focus") {
+      const elapsed = phaseDurationMs(current) - readRemaining(current, stamp);
+      if (elapsed > 15_000) {
+        void finishPhase(
+          {
+            phase: "focus",
+            elapsedMs: elapsed,
+            startedAt: stamp - elapsed,
+            endedAt: stamp,
+            completed: false,
+          },
+          prefsRef.current.lastRoom,
+        );
+      }
+    }
+    setSkipConfirm(false);
+    setTimer((snapshot) => skipPhase(snapshot));
+  }
+
   async function finishPhase(
     finished: { phase: TimerSnapshot["phase"]; elapsedMs: number; startedAt: number; endedAt: number; completed: boolean },
     roomId: string,
@@ -759,7 +794,7 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
 
       {focusMode && !deskHidden && !timerHidden && (
         <div className="absolute bottom-4 left-4 z-30">
-          <TimerPlaque remaining={remaining} progress={progress} label={modeLabel(timer)} running={timer.running} onToggle={toggleTimer} onReset={onReset} onOpen={() => undefined} compact />
+          <TimerPlaque remaining={remaining} progress={progress} label={modeLabel(timer)} running={timer.running} onToggle={toggleTimer} onReset={onReset} onNext={timer.mode === "pomodoro" ? requestSkip : undefined} onOpen={() => undefined} compact />
         </div>
       )}
 
@@ -1046,6 +1081,7 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
                   expanded={timerExpanded}
                   onToggle={toggleTimer}
                   onReset={onReset}
+                  onNext={timer.mode === "pomodoro" ? requestSkip : undefined}
                   onOpen={() => openTool("timer")}
                   onExpanded={setTimerDock}
                 />
@@ -1110,6 +1146,18 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
             </div>
             <Button className="h-11" onClick={() => void subscribe()}>{user ? "Continue to Stripe" : "Create an account to subscribe"}</Button>
             {!me?.billingConfigured && <p className="text-xs text-[#f6efe4]/65">Stripe is not connected in this environment, so checkout will explain that instead of opening a payment page.</p>}
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={skipConfirm} onOpenChange={setSkipConfirm}>
+        <DialogContent showCloseButton={false} className="border-[#e7c27a]/30 bg-[#1c140f] text-[#f6efe4] sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="font-heading text-2xl text-[#f6efe4]">Skip this focus?</DialogTitle>
+            <DialogDescription className="text-[#f6efe4]/75">It will not count as a finished Pomodoro. Time already spent stays in your study record.</DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setSkipConfirm(false)}>Keep going</Button>
+            <Button onClick={commitSkip}>Skip</Button>
           </div>
         </DialogContent>
       </Dialog>
@@ -1261,6 +1309,20 @@ function DockButton({ label, short, pressed, onClick, href, children }: { label:
   );
 }
 
+function NextSessionButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button type="button" className="desk-chip h-8" onClick={onClick} aria-label="Skip to next session">
+          <SkipForward className="size-3.5" />
+          Next
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="top">Skip to next session</TooltipContent>
+    </Tooltip>
+  );
+}
+
 function TimerDock({
   remaining,
   progress,
@@ -1270,6 +1332,7 @@ function TimerDock({
   expanded,
   onToggle,
   onReset,
+  onNext,
   onOpen,
   onExpanded,
 }: {
@@ -1281,6 +1344,7 @@ function TimerDock({
   expanded: boolean;
   onToggle: () => void;
   onReset: () => void;
+  onNext?: () => void;
   onOpen: () => void;
   onExpanded: (open: boolean) => void;
 }) {
@@ -1309,13 +1373,19 @@ function TimerDock({
       {expanded ? (
         <div className="grid gap-1.5 pr-1">
           <Button className="h-9" onClick={onToggle}>{running ? <Pause /> : <Play />}{running ? "Pause" : "Start"}</Button>
-          <button type="button" className="desk-chip h-8" onClick={onReset}><RotateCcw className="size-3.5" />Reset</button>
+          <div className="flex gap-1">
+            <button type="button" className="desk-chip h-8" onClick={onReset}><RotateCcw className="size-3.5" />Reset</button>
+            {onNext && <NextSessionButton onClick={onNext} />}
+          </div>
           {note && <p className="max-w-36 text-[11px] leading-snug text-[#f6efe4]/70">{note}</p>}
         </div>
       ) : (
-        <button type="button" className="grid size-10 place-items-center rounded-2xl text-[#e7c27a] hover:bg-white/10" onClick={onToggle} aria-label={running ? "Pause timer" : "Start timer"}>
-          {running ? <Pause className="size-4" /> : <Play className="size-4" />}
-        </button>
+        <>
+          <button type="button" className="grid size-10 place-items-center rounded-2xl text-[#e7c27a] hover:bg-white/10" onClick={onToggle} aria-label={running ? "Pause timer" : "Start timer"}>
+            {running ? <Pause className="size-4" /> : <Play className="size-4" />}
+          </button>
+          {onNext && <NextSessionButton onClick={onNext} />}
+        </>
       )}
       <button
         type="button"
@@ -1338,6 +1408,7 @@ function TimerPlaque({
   note,
   onToggle,
   onReset,
+  onNext,
   onOpen,
   compact = false,
 }: {
@@ -1348,6 +1419,7 @@ function TimerPlaque({
   note?: string;
   onToggle: () => void;
   onReset: () => void;
+  onNext?: () => void;
   onOpen: () => void;
   compact?: boolean;
 }) {
@@ -1358,7 +1430,10 @@ function TimerPlaque({
       </button>
       <div className="grid gap-2 pr-2">
         <Button className="h-10" onClick={onToggle}>{running ? <Pause /> : <Play />}{running ? "Pause" : "Start"}</Button>
-        <button className="desk-chip" onClick={onReset}><RotateCcw className="size-4" />Reset</button>
+        <div className="flex flex-wrap gap-1">
+          <button className="desk-chip" onClick={onReset}><RotateCcw className="size-4" />Reset</button>
+          {onNext && <NextSessionButton onClick={onNext} />}
+        </div>
         {note && <p className="max-w-36 text-xs text-[#f6efe4]/70">{note}</p>}
       </div>
     </div>
