@@ -17,7 +17,8 @@ export function loadRoomPlates(): RoomPlateMap {
     for (const time of TIMES) {
       if (time === native) continue;
       const stem = room.id === "hogwarts" ? "hogwarts-picnic" : room.id;
-      const file = `${stem}-${time}.jpg`;
+      const ext = room.id === "hogwarts" ? "webp" : "jpg";
+      const file = `${stem}-${time}.${ext}`;
       if (fs.existsSync(path.join(dir, file))) plates[time] = `/rooms/${file}`;
     }
     map[room.id] = plates;
