@@ -9,7 +9,7 @@ export type Opening =
 export type RoomAtmosphere = {
   native: TimeOfDay;
   /** What Clear / Light / Heavy actually draw outside this room. Sea has no rain control. */
-  precip: "rain" | "snow" | "cloud" | "sea";
+  precip: "rain" | "snow" | "cloud" | "sea" | "still";
   labels: readonly [string, string, string];
   openings: Opening[];
   /** How strongly rain should read on this glass. Bright or narrow windows need more. */
@@ -148,6 +148,15 @@ export const ATMOSPHERE: Record<string, RoomAtmosphere> = {
     labels: ["Clear", "Cloudy", "Cloudy"],
     gain: 1,
     steam: [{ x: 196, y: 608 }],
+    drift: "none",
+  },
+  "hogwarts": {
+    native: "sunset",
+    precip: "still",
+    labels: ["Clear", "Clear", "Clear"],
+    openings: [{ shape: "rect", x0: 700, y0: 16, x1: 1268, y1: 430 }],
+    gain: 1,
+    steam: [],
     drift: "none",
   },
 };

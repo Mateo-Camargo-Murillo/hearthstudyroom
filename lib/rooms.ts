@@ -125,6 +125,16 @@ export const ROOMS: Room[] = [
     window: { top: "0%", left: "30%", width: "46%", height: "52%" },
     lamp: { left: "8%", top: "62%" },
   },
+  {
+    id: "hogwarts",
+    name: "Hogwarts",
+    description: "A reading lamp and the castle across the lake.",
+    premium: true,
+    weather: "stars",
+    image: "/rooms/hogwarts.jpg",
+    window: { top: "0%", left: "46%", width: "54%", height: "60%" },
+    lamp: { left: "30%", top: "50%" },
+  },
 ];
 
 export const FREE_ROOM_IDS = ROOMS.filter((room) => !room.premium).map((room) => room.id);
