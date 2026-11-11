@@ -707,6 +707,10 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
                     </div>
                   </div>
                   <div className="space-y-1">
+                    {atmosphereFor(room.id).precip === "sea" ? (
+                      <p className="text-xs text-[#f6efe4]/70" data-sea-weather="still">This room has no rain. The waves and clouds move on their own.</p>
+                    ) : (
+                    <>
                     <p id="weather-label" className="text-xs text-[#f6efe4]/70">Weather</p>
                     <div role="radiogroup" aria-labelledby="weather-label" className={`grid gap-1 rounded-2xl border border-[#e7c27a]/25 p-1 ${atmosphereFor(room.id).precip === "cloud" ? "grid-cols-2" : "grid-cols-3"}`}>
                       {(atmosphereFor(room.id).precip === "cloud"
@@ -728,6 +732,8 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
                         );
                       })}
                     </div>
+                    </>
+                    )}
                     {room.id === "paris-apartment" && (
                       <div className="space-y-1 pt-2">
                         <p id="cloud-label" className="text-xs text-[#f6efe4]/70">Clouds</p>

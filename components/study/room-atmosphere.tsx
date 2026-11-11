@@ -4,6 +4,7 @@ import { useEffect, useRef, type MutableRefObject, type RefObject } from "react"
 import { drawGlassDrop } from "@/components/study/glass-drop";
 import { createAutumnLife, drawAutumnLife, loadAutumnMask, type AutumnLife } from "@/components/study/autumn-atmosphere";
 import { createCottageRain, drawCottageRain, gradeCottageNight, loadCottageMask, type CottageRain } from "@/components/study/cottage-atmosphere";
+import { createOceanScene, drawOcean, releaseOcean, type OceanScene } from "@/components/study/ocean-atmosphere";
 import { buildParisMasks, createParisLife, drawParisWeather, type ParisLife } from "@/components/study/paris-atmosphere";
 import { atmosphereFor, lightFor, type Opening, type SkyWeather, type TimeOfDay } from "@/lib/atmosphere";
 import type { LifeMotion } from "@/components/study/midnight-life";
@@ -107,9 +108,10 @@ export function ExteriorWeather({
     const paris = roomId === "paris-apartment";
     const cottage = roomId === "forest-cottage";
     const autumn = roomId === "autumn-library";
+    const ocean = roomId === "ocean-view";
     const softRain = library || cafe;
-    const drops = spec.precip === "rain" && !softRain && !garden && !paris && !cottage && !autumn ? seedRain(spec.openings, spec.gain) : [];
-    const beads = spec.precip === "rain" && !softRain && !garden && !paris && !cottage && !autumn ? seedBeads(spec.openings) : [];
+    const drops = spec.precip === "rain" && !softRain && !garden && !paris && !cottage && !autumn && !ocean ? seedRain(spec.openings, spec.gain) : [];
+    const beads = spec.precip === "rain" && !softRain && !garden && !paris && !cottage && !autumn && !ocean ? seedBeads(spec.openings) : [];
     const libraryDrops = softRain ? seedLibraryRain(roomId) : [];
     const libraryBeads = softRain ? seedLibraryBeads(roomId) : [];
     const gardenDrops = garden ? seedGardenRain() : [];
@@ -122,6 +124,7 @@ export function ExteriorWeather({
     let parisLife: ParisLife | null = null;
     let cottageRain: CottageRain | null = null;
     let autumnLife: AutumnLife | null = null;
+    let oceanScene: OceanScene | null = null;
     let drift: PaintedDrift | null = null;
     let snowLevel = weatherRef.current === "heavy" ? 1 : weatherRef.current === "light" ? 0.42 : 0;
     let stopped = false;
@@ -170,6 +173,16 @@ export function ExteriorWeather({
     image.src = plateSrc;
     void image.decode().then(async () => {
       if (stopped) return;
+      if (ocean) {
+        oceanScene = createOceanScene(image);
+        if (stopped) {
+          releaseOcean(oceanScene);
+          oceanScene = null;
+          return;
+        }
+        canvas.dataset.ocean = oceanScene ? "1" : "0";
+        return;
+      }
       if (!garden && !paris && !cottage && !autumn) {
         exterior = library
           ? await buildLibraryExterior(image)
@@ -206,6 +219,10 @@ export function ExteriorWeather({
       view.setTransform(placed.dpr * placed.scale, 0, 0, placed.dpr * placed.scale, placed.dpr * placed.offsetX, placed.dpr * placed.offsetY);
 
       view.save();
+      if (ocean && oceanScene && pace > 0) {
+        drawOcean(view, oceanScene, dt * pace);
+        canvas.dataset.oceanClock = oceanScene.clock.toFixed(2);
+      }
       if (paris && parisLife && pace > 0) {
         drawParisWeather(view, parisLife, dt * pace, sky, cloudsRef.current, timeRef.current, now / 1000);
       }
@@ -224,7 +241,7 @@ export function ExteriorWeather({
         view.restore();
       }
       clipOpenings(view, spec.openings);
-      if (!garden && !paris && !cottage && !autumn && exterior && pace > 0 && amount > 0 && spec.precip === "rain") {
+      if (!ocean && !garden && !paris && !cottage && !autumn && exterior && pace > 0 && amount > 0 && spec.precip === "rain") {
         if (softRain) {
           drawLibraryRain(view, libraryDrops, dt * pace, amount, timeRef.current, now / 1000, cafe);
           drawLibraryBeads(view, libraryBeads, dt * pace, amount, cafe);
@@ -241,7 +258,7 @@ export function ExteriorWeather({
       if (exterior && pace > 0 && stars.length > 0 && timeRef.current === "night") drawStars(view, stars, now / 1000, sky);
       if (!autumn && exterior && pace > 0 && motes.length > 0) drawMotes(view, motes, dt * pace, spec.drift, sky);
       view.restore();
-      if (exterior) {
+      if (!ocean && exterior) {
         view.globalCompositeOperation = "destination-in";
         view.drawImage(exterior, 0, 0);
         view.globalCompositeOperation = "source-over";
@@ -253,6 +270,7 @@ export function ExteriorWeather({
       stopped = true;
       cancelAnimationFrame(handle);
       observer.disconnect();
+      releaseOcean(oceanScene);
     };
   }, [plateSrc, roomId]);
 

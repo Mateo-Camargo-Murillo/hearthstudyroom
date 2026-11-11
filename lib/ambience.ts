@@ -18,6 +18,7 @@ export function ambienceBed(roomId: string, sky: SkyWeather): AmbienceLayer | nu
     if (sky === "clear") return { id: "fireplace", volume: 0.42 };
     return { id: "wind", volume: sky === "heavy" ? 0.56 : 0.4 };
   }
+  if (spec.precip === "sea") return { id: "ocean", volume: 0.34 };
   return { id: "wind", volume: sky === "heavy" ? 0.34 : 0.2 };
 }
 
