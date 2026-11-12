@@ -1,6 +1,6 @@
 const IMAGE_W = 1280;
 const IMAGE_H = 720;
-const DAY_PLATE = "/rooms/hogwarts-picnic-day.jpg";
+const DAY_PLATE = "/rooms/hogwarts-lake-day.jpg";
 
 const VERT = `
 attribute vec2 aPos;
@@ -82,9 +82,12 @@ export function hogwartsDaySky(red: number, green: number, blue: number, y: numb
 }
 
 export function hogwartsDayWater(red: number, green: number, blue: number, y: number) {
-  if (y < 300 || y > 478) return false;
-  if (green > red + 12 && green > blue) return false;
-  return blue > red + 16 && blue > green - 2 && blue > 55 && green < 175;
+  if (y < 530) return false;
+  if (green > red + 16 && green > blue + 8) return false;
+  if (red > blue + 18 && red > green + 8 && y < 600) return false;
+  const lum = (red + green + blue) / 3;
+  if (lum > 145) return false;
+  return blue + 8 >= red && blue > 45;
 }
 
 export type HogwartsLight = "day" | "sunset" | "night";
@@ -108,7 +111,7 @@ export function hogwartsCloudPixel(red: number, green: number, blue: number, lig
 /** The bright core of the sunset sun. */
 export function hogwartsSunPixel(red: number, green: number, blue: number) {
   const lum = (red + green + blue) / 3;
-  return red > blue + 90 && lum > 170;
+  return red > blue + 100 && lum > 185;
 }
 
 export async function createHogwartsScene(plate: HTMLImageElement): Promise<HogwartsScene | null> {
@@ -206,10 +209,9 @@ async function buildGate(): Promise<GateField | null> {
     }
   }
   const sky = flood(skyAllowed, skySeeds);
-  const waterSeeds = [200, 160, 400, 600, 700, 900, 1100]
-    .map((x) => ({ x, y: x < 500 ? 340 : 410 }))
-    .filter((point) => waterAllowed[point.y * IMAGE_W + point.x])
-    .map((point) => point.y * IMAGE_W + point.x);
+  const waterSeeds = [80, 240, 480, 640, 900, 1100, 1220]
+    .map((x) => 680 * IMAGE_W + x)
+    .filter((index) => waterAllowed[index]);
   const water = flood(waterAllowed, waterSeeds);
   fillHoles(water);
   for (let index = 0; index < sky.length; index += 1) {
