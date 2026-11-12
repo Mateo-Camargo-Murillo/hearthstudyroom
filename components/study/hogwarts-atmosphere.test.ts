@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { hogwartsDaySky, hogwartsDayWater, hogwartsSkyMotion } from "@/components/study/hogwarts-atmosphere";
+import {
+  hogwartsCloudPixel,
+  hogwartsDaySky,
+  hogwartsDayWater,
+  hogwartsPlateLight,
+  hogwartsSunPixel,
+} from "@/components/study/hogwarts-atmosphere";
 
 describe("hogwarts day masks", () => {
   it("keeps blue sky and bright clouds, and leaves the mountains out", () => {
@@ -10,20 +16,25 @@ describe("hogwarts day masks", () => {
     expect(hogwartsDaySky(37, 40, 49, 180)).toBe(false);
   });
 
-  it("leaves the sky still beside the spires and flags", () => {
-    expect(hogwartsSkyMotion(12).cover).toBe(0);
-    expect(hogwartsSkyMotion(12).edge).toBe(0);
-    expect(hogwartsSkyMotion(16).cover).toBeGreaterThan(0);
-    expect(hogwartsSkyMotion(16).cover).toBeLessThan(1);
-    expect(hogwartsSkyMotion(30).cover).toBe(1);
-    expect(hogwartsSkyMotion(30).edge).toBe(1);
-  });
-
   it("keeps the lake and leaves rock, grass, and the picnic out", () => {
     expect(hogwartsDayWater(91, 115, 143, 340)).toBe(true);
     expect(hogwartsDayWater(54, 80, 103, 420)).toBe(true);
     expect(hogwartsDayWater(38, 35, 20, 340)).toBe(false);
     expect(hogwartsDayWater(87, 80, 36, 460)).toBe(false);
     expect(hogwartsDayWater(12, 9, 4, 420)).toBe(false);
+  });
+
+  it("moves cloud bodies and leaves the sun, clear sky, and night alone", () => {
+    expect(hogwartsPlateLight(40, 3, 60)).toBe("night");
+    expect(hogwartsPlateLight(160, 180, 140)).toBe("sunset");
+    expect(hogwartsPlateLight(170, 120, 190)).toBe("day");
+    expect(hogwartsCloudPixel(212, 219, 230, "day")).toBe(true);
+    expect(hogwartsCloudPixel(109, 169, 218, "day")).toBe(false);
+    expect(hogwartsCloudPixel(186, 161, 143, "sunset")).toBe(true);
+    expect(hogwartsCloudPixel(218, 179, 135, "sunset")).toBe(false);
+    expect(hogwartsCloudPixel(250, 185, 129, "sunset")).toBe(false);
+    expect(hogwartsCloudPixel(3, 29, 65, "night")).toBe(false);
+    expect(hogwartsSunPixel(250, 185, 129)).toBe(true);
+    expect(hogwartsSunPixel(212, 219, 230)).toBe(false);
   });
 });

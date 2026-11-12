@@ -16,8 +16,6 @@ const FRAG = `
 precision mediump float;
 uniform sampler2D uPlate;
 uniform sampler2D uGate;
-uniform sampler2D uBase;
-uniform sampler2D uDetail;
 uniform float uTime;
 varying vec2 vUv;
 
@@ -45,17 +43,14 @@ void main() {
     if (texture2D(uGate, sampleUv).r < 0.06) sampleUv = vUv;
     color = texture2D(uPlate, sampleUv).rgb;
   } else {
-    float travel = sin(uTime * 0.05) * 0.7 + sin(uTime * 0.017 + 0.8) * 0.3;
-    float drift = travel * (8.0 + 28.0 * skyAmp) + sin(y * 0.02 + uTime * 0.04) * 3.0 * skyAmp;
-    float bob = sin(uTime * 0.07 + x * 0.01) * (0.4 + 0.8 * skyAmp);
+    float travel = sin(uTime * 0.045) * 0.7 + sin(uTime * 0.015 + 0.6) * 0.3;
+    float drift = travel * 5.5 * skyAmp;
+    float bob = sin(uTime * 0.06 + x * 0.008) * 1.0 * skyAmp;
     float sx = clamp(x - drift, 0.0, 1279.0);
     float sy = clamp(y - bob, 0.0, 719.0);
     vec2 sampleUv = vec2(sx / 1280.0, 1.0 - sy / 720.0);
-    float sourceSky = texture2D(uGate, sampleUv).g;
-    vec3 base = texture2D(uBase, vUv).rgb;
-    vec3 encoded = texture2D(uDetail, sourceSky > 0.12 ? sampleUv : vUv).rgb;
-    vec3 detail = (encoded - vec3(0.50196)) * smoothstep(0.05, 0.22, skyAmp);
-    color = clamp(base + detail, 0.0, 1.0);
+    if (texture2D(uGate, sampleUv).g < 0.22) sampleUv = vUv;
+    color = texture2D(uPlate, sampleUv).rgb;
   }
   gl_FragColor = vec4(color, cover);
 }
@@ -92,16 +87,28 @@ export function hogwartsDayWater(red: number, green: number, blue: number, y: nu
   return blue > red + 16 && blue > green - 2 && blue > 55 && green < 175;
 }
 
-/** Original plate left untouched around every spire, flag, and ridge. */
-export const HOGWARTS_SKY_STILL = 12;
+export type HogwartsLight = "day" | "sunset" | "night";
 
-export function hogwartsSkyMotion(distanceFromStructure: number) {
-  if (distanceFromStructure <= HOGWARTS_SKY_STILL) return { cover: 0, edge: 0 };
-  const past = distanceFromStructure - HOGWARTS_SKY_STILL;
-  return {
-    cover: Math.min(1, past / 8),
-    edge: Math.min(1, past / 16),
-  };
+export function hogwartsPlateLight(meanLum: number, meanRed: number, meanBlue: number): HogwartsLight {
+  if (meanLum < 80) return "night";
+  if (meanRed > meanBlue + 8) return "sunset";
+  return "day";
+}
+
+/** White day clouds and warm sunset clouds. Clear sky, the sun, and the night stay out. */
+export function hogwartsCloudPixel(red: number, green: number, blue: number, light: HogwartsLight) {
+  const lum = (red + green + blue) / 3;
+  const chroma = Math.max(red, green, blue) - Math.min(red, green, blue);
+  if (light === "night") return false;
+  if (light === "day") return lum > 186 && chroma < 48 && blue > 145 && blue <= red + 36;
+  if (red > blue + 60 && lum > 140) return false;
+  return lum > 125 && lum < 205 && chroma >= 22 && chroma <= 62 && red > blue + 4 && red < blue + 58;
+}
+
+/** The bright core of the sunset sun. */
+export function hogwartsSunPixel(red: number, green: number, blue: number) {
+  const lum = (red + green + blue) / 3;
+  return red > blue + 90 && lum > 170;
 }
 
 export async function createHogwartsScene(plate: HTMLImageElement): Promise<HogwartsScene | null> {
@@ -111,7 +118,7 @@ export async function createHogwartsScene(plate: HTMLImageElement): Promise<Hogw
   const cover = gate.cover.slice();
   const skyAmp = gate.skyAmp.slice();
   holdMoon(pixels, gate.sky, cover, skyAmp);
-  const { base, detail } = cloudLayers(pixels, gate.sky, cover);
+  shapeClouds(pixels, gate.sky, gate.waterAmp, skyAmp, cover);
 
   const canvas = document.createElement("canvas");
   canvas.width = IMAGE_W;
@@ -149,8 +156,6 @@ export async function createHogwartsScene(plate: HTMLImageElement): Promise<Hogw
 
   upload(gl, program, "uPlate", 0, raster(pixels));
   upload(gl, program, "uGate", 1, raster(packGate(gate.waterAmp, skyAmp, cover)));
-  upload(gl, program, "uBase", 2, raster(base));
-  upload(gl, program, "uDetail", 3, raster(detail));
   const timeLoc = gl.getUniformLocation(program, "uTime");
   if (!timeLoc) return null;
   gl.uniform1f(timeLoc, 0);
@@ -213,7 +218,6 @@ async function buildGate(): Promise<GateField | null> {
     if (y > 310) sky[index] = 0;
     else water[index] = 0;
   }
-  const skyDist = chamfer(sky);
   const waterDist = chamfer(water);
   const waterAmp = new Uint8Array(IMAGE_W * IMAGE_H);
   const skyAmp = new Uint8Array(IMAGE_W * IMAGE_H);
@@ -226,12 +230,6 @@ async function buildGate(): Promise<GateField | null> {
         const nearer = 0.62 + 0.38 * Math.min(1, Math.max(0, (y - 320) / 150));
         waterAmp[index] = Math.round(shore * nearer * 255);
         cover[index] = Math.round(Math.min(1, waterDist[index] / 6) * 255);
-      } else if (sky[index]) {
-        const motion = hogwartsSkyMotion(skyDist[index]);
-        if (motion.cover <= 0) continue;
-        const depth = Math.min(1, Math.max(0, (y - 8) / 250));
-        skyAmp[index] = Math.round(motion.edge * (0.18 + 0.82 * depth) * 255);
-        cover[index] = Math.round(motion.cover * 255);
       }
     }
   }
@@ -290,121 +288,82 @@ function holdMoon(pixels: Uint8ClampedArray, sky: Uint8Array, cover: Uint8Array,
   }
 }
 
-function cloudLayers(pixels: Uint8ClampedArray, sky: Uint8Array, cover: Uint8Array) {
-  const mask = new Uint8Array(sky.length);
+function shapeClouds(
+  pixels: Uint8ClampedArray,
+  sky: Uint8Array,
+  waterAmp: Uint8Array,
+  skyAmp: Uint8Array,
+  cover: Uint8Array,
+) {
+  const light = readLight(pixels, sky);
   const skyDist = chamfer(sky);
-  for (let index = 0; index < sky.length; index += 1) mask[index] = cover[index] > 8 && sky[index] ? 1 : 0;
-  const base = blurMasked(pixels, mask, 54);
-  const detail = new Uint8ClampedArray(pixels.length);
+  const cloud = new Uint8Array(sky.length);
+  const sun = new Uint8Array(sky.length);
+  let sunCount = 0;
   for (let index = 0; index < sky.length; index += 1) {
+    if (!sky[index] || waterAmp[index] || skyDist[index] < 32) continue;
     const offset = index * 4;
-    if (skyDist[index] < 22 && mask[index]) {
-      base[offset] = pixels[offset];
-      base[offset + 1] = pixels[offset + 1];
-      base[offset + 2] = pixels[offset + 2];
-      base[offset + 3] = 255;
-      detail[offset] = 128;
-      detail[offset + 1] = 128;
-      detail[offset + 2] = 128;
-      detail[offset + 3] = 255;
-      continue;
-    }
-    if (!mask[index]) {
-      detail[offset] = 128;
-      detail[offset + 1] = 128;
-      detail[offset + 2] = 128;
-      detail[offset + 3] = 255;
-      base[offset + 3] = 255;
-      continue;
-    }
-    const lum = (pixels[offset] + pixels[offset + 1] + pixels[offset + 2]) / 3;
-    const around = neighborLum(pixels, index);
-    const star = lum > around + 18 && lum > 36 && lum < 150;
-    for (let channel = 0; channel < 3; channel += 1) {
-      if (star) {
-        base[offset + channel] = pixels[offset + channel];
-        detail[offset + channel] = 128;
-      } else {
-        const delta = pixels[offset + channel] - base[offset + channel];
-        detail[offset + channel] = Math.max(0, Math.min(255, Math.round(delta + 128)));
+    const red = pixels[offset];
+    const green = pixels[offset + 1];
+    const blue = pixels[offset + 2];
+    if (hogwartsSunPixel(red, green, blue)) {
+      sun[index] = 1;
+      sunCount += 1;
+    } else if (hogwartsCloudPixel(red, green, blue, light)) cloud[index] = 1;
+  }
+  for (let pass = 0; pass < 4; pass += 1) {
+    const next = cloud.slice();
+    for (let y = 1; y < IMAGE_H - 1; y += 1) {
+      for (let x = 1; x < IMAGE_W - 1; x += 1) {
+        const index = y * IMAGE_W + x;
+        if (!sky[index] || cloud[index] || skyDist[index] < 32) continue;
+        const neighbors = cloud[index - 1] + cloud[index + 1] + cloud[index - IMAGE_W] + cloud[index + IMAGE_W];
+        if (neighbors >= 3) next[index] = 1;
       }
     }
-    base[offset + 3] = 255;
-    detail[offset + 3] = 255;
+    cloud.set(next);
   }
-  return { base, detail };
+  const cloudDist = chamfer(cloud);
+  let sunDist: Float32Array | null = null;
+  if (sunCount > 0) {
+    const clearSky = new Uint8Array(sky.length);
+    clearSky.fill(1);
+    for (let index = 0; index < sun.length; index += 1) if (sun[index]) clearSky[index] = 0;
+    sunDist = chamfer(clearSky);
+  }
+  for (let index = 0; index < sky.length; index += 1) {
+    if (waterAmp[index]) continue;
+    skyAmp[index] = 0;
+    cover[index] = 0;
+    if (!cloud[index]) continue;
+    const inside = Math.min(1, Math.max(0, (cloudDist[index] - 5) / 12));
+    const away = Math.min(1, Math.max(0, (skyDist[index] - 32) / 14));
+    const clearOfSun = sunDist ? Math.min(1, Math.max(0, (sunDist[index] - 26) / 18)) : 1;
+    const amp = inside * away * clearOfSun;
+    if (amp <= 0) continue;
+    skyAmp[index] = Math.round(amp * 255);
+    cover[index] = Math.round(amp * 255);
+  }
 }
 
-function neighborLum(pixels: Uint8ClampedArray, index: number) {
-  const x = index % IMAGE_W;
-  const y = Math.floor(index / IMAGE_W);
-  let sum = 0;
+function readLight(pixels: Uint8ClampedArray, sky: Uint8Array): HogwartsLight {
+  let lum = 0;
+  let red = 0;
+  let blue = 0;
   let count = 0;
-  for (const [dx, dy] of [[2, 0], [-2, 0], [0, 2], [0, -2]] as const) {
-    const xx = x + dx;
-    const yy = y + dy;
-    if (xx < 0 || yy < 0 || xx >= IMAGE_W || yy >= IMAGE_H) continue;
-    const offset = (yy * IMAGE_W + xx) * 4;
-    sum += (pixels[offset] + pixels[offset + 1] + pixels[offset + 2]) / 3;
-    count += 1;
-  }
-  return count ? sum / count : 0;
-}
-
-function blurMasked(pixels: Uint8ClampedArray, mask: Uint8Array, radius: number) {
-  const width = IMAGE_W + 1;
-  const height = IMAGE_H + 1;
-  const integralR = new Float64Array(width * height);
-  const integralG = new Float64Array(width * height);
-  const integralB = new Float64Array(width * height);
-  const integralW = new Float64Array(width * height);
-  for (let y = 0; y < IMAGE_H; y += 1) {
-    let runR = 0;
-    let runG = 0;
-    let runB = 0;
-    let runW = 0;
-    for (let x = 0; x < IMAGE_W; x += 1) {
+  for (let y = 0; y < 160; y += 3) {
+    for (let x = 0; x < IMAGE_W; x += 3) {
       const index = y * IMAGE_W + x;
-      const on = mask[index];
+      if (!sky[index]) continue;
       const offset = index * 4;
-      runR += on ? pixels[offset] : 0;
-      runG += on ? pixels[offset + 1] : 0;
-      runB += on ? pixels[offset + 2] : 0;
-      runW += on;
-      const cell = (y + 1) * width + (x + 1);
-      const above = y * width + (x + 1);
-      integralR[cell] = integralR[above] + runR;
-      integralG[cell] = integralG[above] + runG;
-      integralB[cell] = integralB[above] + runB;
-      integralW[cell] = integralW[above] + runW;
+      red += pixels[offset];
+      blue += pixels[offset + 2];
+      lum += (pixels[offset] + pixels[offset + 1] + pixels[offset + 2]) / 3;
+      count += 1;
     }
   }
-  const out = new Uint8ClampedArray(pixels.length);
-  for (let y = 0; y < IMAGE_H; y += 1) {
-    const y0 = Math.max(0, y - radius);
-    const y1 = Math.min(IMAGE_H, y + radius + 1);
-    for (let x = 0; x < IMAGE_W; x += 1) {
-      const x0 = Math.max(0, x - radius);
-      const x1 = Math.min(IMAGE_W, x + radius + 1);
-      const weight = rect(integralW, x0, y0, x1, y1, width);
-      const offset = (y * IMAGE_W + x) * 4;
-      if (weight < 1) {
-        out[offset] = pixels[offset];
-        out[offset + 1] = pixels[offset + 1];
-        out[offset + 2] = pixels[offset + 2];
-        continue;
-      }
-      out[offset] = Math.round(rect(integralR, x0, y0, x1, y1, width) / weight);
-      out[offset + 1] = Math.round(rect(integralG, x0, y0, x1, y1, width) / weight);
-      out[offset + 2] = Math.round(rect(integralB, x0, y0, x1, y1, width) / weight);
-    }
-  }
-  return out;
-}
-
-function rect(integral: Float64Array, x0: number, y0: number, x1: number, y1: number, width: number) {
-  const stride = width;
-  return integral[y1 * stride + x1] - integral[y0 * stride + x1] - integral[y1 * stride + x0] + integral[y0 * stride + x0];
+  if (count < 100) return "day";
+  return hogwartsPlateLight(lum / count, red / count, blue / count);
 }
 
 function packGate(waterAmp: Uint8Array, skyAmp: Uint8Array, cover: Uint8Array) {
