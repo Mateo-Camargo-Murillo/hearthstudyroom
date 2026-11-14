@@ -1,6 +1,6 @@
 const IMAGE_W = 1280;
 const IMAGE_H = 720;
-const DAY_PLATE = "/rooms/hogwarts-cliff-day.jpg";
+const DAY_PLATE = "/rooms/hogwarts-seat-day.jpg";
 
 const VERT = `
 attribute vec2 aPos;
