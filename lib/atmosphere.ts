@@ -151,7 +151,7 @@ export const ATMOSPHERE: Record<string, RoomAtmosphere> = {
     drift: "none",
   },
   "hogwarts": {
-    native: "sunset",
+    native: "night",
     precip: "still",
     labels: ["Clear", "Clear", "Clear"],
     openings: [{ shape: "rect", x0: 700, y0: 16, x1: 1268, y1: 430 }],

@@ -19,10 +19,13 @@ describe("hogwarts day masks", () => {
   it("keeps the lake and leaves the cliff, grass, and rock out", () => {
     expect(hogwartsDayWater(91, 115, 143, 640)).toBe(true);
     expect(hogwartsDayWater(54, 80, 103, 660)).toBe(true);
+    expect(hogwartsDayWater(119, 153, 181, 590)).toBe(true);
     expect(hogwartsDayWater(91, 115, 143, 400)).toBe(false);
     expect(hogwartsDayWater(38, 35, 20, 640)).toBe(false);
     expect(hogwartsDayWater(87, 80, 36, 640)).toBe(false);
     expect(hogwartsDayWater(12, 9, 4, 660)).toBe(false);
+    expect(hogwartsDayWater(33, 42, 46, 660)).toBe(false);
+    expect(hogwartsDayWater(118, 101, 57, 660)).toBe(false);
   });
 
   it("moves cloud bodies and leaves the sun, clear sky, and night alone", () => {
