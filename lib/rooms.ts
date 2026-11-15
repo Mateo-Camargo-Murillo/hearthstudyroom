@@ -128,10 +128,10 @@ export const ROOMS: Room[] = [
   {
     id: "hogwarts",
     name: "Hogwarts",
-    description: "A picnic bench facing the castle on the cliff.",
+    description: "An open notebook on a picnic table, facing the castle.",
     premium: true,
     weather: "stars",
-    image: "/rooms/hogwarts-seat.jpg",
+    image: "/rooms/hogwarts-study.jpg",
     window: { top: "0%", left: "18%", width: "70%", height: "62%" },
     lamp: { left: "50%", top: "80%" },
   },

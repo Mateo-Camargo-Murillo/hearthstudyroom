@@ -1,6 +1,6 @@
 const IMAGE_W = 1280;
 const IMAGE_H = 720;
-const DAY_PLATE = "/rooms/hogwarts-seat-day.jpg";
+const DAY_PLATE = "/rooms/hogwarts-study-day.jpg";
 
 const VERT = `
 attribute vec2 aPos;
@@ -124,8 +124,10 @@ export async function createHogwartsScene(plate: HTMLImageElement): Promise<Hogw
   const pixels = imagePixels(plate);
   const cover = gate.cover.slice();
   const skyAmp = gate.skyAmp.slice();
+  const waterAmp = gate.waterAmp.slice();
   holdMoon(pixels, gate.sky, cover, skyAmp);
-  shapeClouds(pixels, gate.sky, gate.waterAmp, skyAmp, cover);
+  shapeClouds(pixels, gate.sky, waterAmp, skyAmp, cover);
+  settleFurniture(pixels, waterAmp, cover);
 
   const canvas = document.createElement("canvas");
   canvas.width = IMAGE_W;
@@ -162,7 +164,7 @@ export async function createHogwartsScene(plate: HTMLImageElement): Promise<Hogw
   gl.vertexAttribPointer(uv, 2, gl.FLOAT, false, 16, 8);
 
   upload(gl, program, "uPlate", 0, raster(pixels));
-  upload(gl, program, "uGate", 1, raster(packGate(gate.waterAmp, skyAmp, cover)));
+  upload(gl, program, "uGate", 1, raster(packGate(waterAmp, skyAmp, cover)));
   const timeLoc = gl.getUniformLocation(program, "uTime");
   if (!timeLoc) return null;
   gl.uniform1f(timeLoc, 0);
@@ -244,6 +246,21 @@ async function buildGate(): Promise<GateField | null> {
     }
   }
   return { sky, waterAmp, skyAmp, cover };
+}
+
+/** The picnic table and notebook sit in front of the lake, so they stay still. */
+function settleFurniture(pixels: Uint8ClampedArray, waterAmp: Uint8Array, cover: Uint8Array) {
+  for (let index = 0; index < waterAmp.length; index += 1) {
+    if (!waterAmp[index]) continue;
+    const offset = index * 4;
+    const red = pixels[offset];
+    const green = pixels[offset + 1];
+    const blue = pixels[offset + 2];
+    if (red > blue + 6 || (green > blue + 8 && green > red)) {
+      waterAmp[index] = 0;
+      cover[index] = 0;
+    }
+  }
 }
 
 function holdMoon(pixels: Uint8ClampedArray, sky: Uint8Array, cover: Uint8Array, skyAmp: Uint8Array) {
