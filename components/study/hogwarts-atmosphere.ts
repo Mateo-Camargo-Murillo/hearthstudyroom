@@ -19,6 +19,14 @@ uniform sampler2D uGate;
 uniform float uTime;
 varying vec2 vUv;
 
+vec3 cloudSample(float drift, float bob, float x, float y) {
+  float sx = clamp(x - drift, 0.0, 1279.0);
+  float sy = clamp(y - bob - drift * 0.05, 0.0, 719.0);
+  vec2 sampleUv = vec2(sx / 1280.0, 1.0 - sy / 720.0);
+  if (texture2D(uGate, sampleUv).g < 0.22) sampleUv = vUv;
+  return texture2D(uPlate, sampleUv).rgb;
+}
+
 void main() {
   vec4 gate = texture2D(uGate, vUv);
   float waterAmp = gate.r;
@@ -43,14 +51,13 @@ void main() {
     if (texture2D(uGate, sampleUv).r < 0.06) sampleUv = vUv;
     color = texture2D(uPlate, sampleUv).rgb;
   } else {
-    float travel = sin(uTime * 0.045) * 0.7 + sin(uTime * 0.015 + 0.6) * 0.3;
-    float drift = travel * 5.5 * skyAmp;
-    float bob = sin(uTime * 0.06 + x * 0.008) * 1.0 * skyAmp;
-    float sx = clamp(x - drift, 0.0, 1279.0);
-    float sy = clamp(y - bob, 0.0, 719.0);
-    vec2 sampleUv = vec2(sx / 1280.0, 1.0 - sy / 720.0);
-    if (texture2D(uGate, sampleUv).g < 0.22) sampleUv = vUv;
-    color = texture2D(uPlate, sampleUv).rgb;
+    // Steady wind. The return copy only blends in at the end of the loop.
+    float span = 42.0;
+    float phase = mod(uTime * 6.5, span);
+    float along = skyAmp * (0.85 + 0.15 * sin(y * 0.018));
+    float bob = sin(uTime * 0.18 + x * 0.004) * 2.0 * skyAmp;
+    float fade = smoothstep(0.78, 1.0, phase / span);
+    color = mix(cloudSample(phase * along, bob, x, y), cloudSample((phase - span) * along, bob, x, y), fade);
   }
   gl_FragColor = vec4(color, cover);
 }
@@ -102,11 +109,11 @@ export function hogwartsPlateLight(meanLum: number, meanRed: number, meanBlue: n
   return "day";
 }
 
-/** White day clouds and warm sunset clouds. Clear sky, the sun, and the night stay out. */
+/** White day clouds, warm sunset clouds, and the lighter night wisps. Clear sky, stars, and the sun stay out. */
 export function hogwartsCloudPixel(red: number, green: number, blue: number, light: HogwartsLight) {
   const lum = (red + green + blue) / 3;
   const chroma = Math.max(red, green, blue) - Math.min(red, green, blue);
-  if (light === "night") return false;
+  if (light === "night") return lum > 40 && lum < 125 && blue > 58 && blue > red + 20 && blue > green + 4;
   if (light === "day") return lum > 186 && chroma < 48 && blue > 145 && blue <= red + 36;
   if (red > blue + 60 && lum > 140) return false;
   return lum > 125 && lum < 205 && chroma >= 22 && chroma <= 62 && red > blue + 4 && red < blue + 58;
@@ -363,7 +370,7 @@ function shapeClouds(
     skyAmp[index] = 0;
     cover[index] = 0;
     if (!cloud[index]) continue;
-    const inside = Math.min(1, Math.max(0, (cloudDist[index] - 5) / 12));
+    const inside = Math.min(1, Math.max(0, (cloudDist[index] - 2) / 10));
     const away = Math.min(1, Math.max(0, (skyDist[index] - 32) / 14));
     const clearOfSun = sunDist ? Math.min(1, Math.max(0, (sunDist[index] - 26) / 18)) : 1;
     const amp = inside * away * clearOfSun;

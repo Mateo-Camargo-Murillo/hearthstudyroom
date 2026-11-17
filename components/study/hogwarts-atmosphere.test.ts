@@ -28,7 +28,7 @@ describe("hogwarts day masks", () => {
     expect(hogwartsDayWater(118, 101, 57, 660)).toBe(false);
   });
 
-  it("moves cloud bodies and leaves the sun, clear sky, and night alone", () => {
+  it("moves cloud bodies and leaves the sun, stars, and clear sky alone", () => {
     expect(hogwartsPlateLight(40, 3, 60)).toBe("night");
     expect(hogwartsPlateLight(160, 180, 140)).toBe("sunset");
     expect(hogwartsPlateLight(170, 120, 190)).toBe("day");
@@ -37,7 +37,10 @@ describe("hogwarts day masks", () => {
     expect(hogwartsCloudPixel(186, 161, 143, "sunset")).toBe(true);
     expect(hogwartsCloudPixel(218, 179, 135, "sunset")).toBe(false);
     expect(hogwartsCloudPixel(250, 185, 129, "sunset")).toBe(false);
+    expect(hogwartsCloudPixel(32, 57, 97, "night")).toBe(true);
     expect(hogwartsCloudPixel(3, 29, 65, "night")).toBe(false);
+    expect(hogwartsCloudPixel(220, 222, 230, "night")).toBe(false);
+    expect(hogwartsCloudPixel(180, 140, 70, "night")).toBe(false);
     expect(hogwartsSunPixel(250, 185, 129)).toBe(true);
     expect(hogwartsSunPixel(212, 219, 230)).toBe(false);
   });
