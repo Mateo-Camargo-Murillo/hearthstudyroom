@@ -792,6 +792,28 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
         </header>
       )}
 
+      {showDesk && (
+        <div className="absolute left-3 top-[4.25rem] z-20 md:left-5">
+          <div role="radiogroup" aria-label="Time of day" className="plaque flex gap-0.5 rounded-full p-1">
+            {(["day", "sunset", "night"] as const).map((choice) => {
+              const selected = (timeOfDay ?? atmosphereFor(room.id).native) === choice;
+              return (
+                <button
+                  key={choice}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  className={`rounded-full px-3 py-1.5 text-xs capitalize ${selected ? "bg-[#e7c27a] text-[#1a120c]" : "text-[#f6efe4]/85"}`}
+                  onClick={() => setStoredTime(choice)}
+                >
+                  {choice}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {focusMode && !deskHidden && !timerHidden && (
         <div className="absolute bottom-4 left-4 z-30">
           <TimerPlaque remaining={remaining} progress={progress} label={modeLabel(timer)} running={timer.running} onToggle={toggleTimer} onReset={onReset} onNext={timer.mode === "pomodoro" ? requestSkip : undefined} onOpen={() => undefined} compact />
