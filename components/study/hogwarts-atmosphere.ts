@@ -22,28 +22,13 @@ uniform float uTime;
 uniform vec3 uCloudHi;
 uniform vec3 uCloudLo;
 uniform float uCloudGain;
+uniform float uNight;
+uniform sampler2D uClouds;
 varying vec2 vUv;
 
-float hash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
-
-float noise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
-}
-
-float fbm(vec2 p) {
-  float value = 0.0;
-  float weight = 0.5;
-  for (int octave = 0; octave < 5; octave += 1) {
-    value += weight * noise(p);
-    p = p * 2.07 + vec2(1.3, 0.7);
-    weight *= 0.5;
-  }
-  return value;
+vec4 cloudStrip(vec2 uv) {
+  float inside = step(0.0, uv.y) * step(uv.y, 1.0);
+  return texture2D(uClouds, uv) * inside;
 }
 
 void main() {
@@ -71,20 +56,27 @@ void main() {
     return;
   }
 
-  // Two depths of cloud, both carried by a steady wind. The field is continuous,
-  // so a cloud can cross the whole sky without snapping back into place.
-  float altitude = smoothstep(0.18, 0.92, vUv.y);
-  float lift = sin(uTime * 0.07 + vUv.x * 5.0) * 0.012;
-  vec2 farPoint = vec2(vUv.x * 1.7 - uTime * 0.011 * (0.75 + altitude), vUv.y * 0.85 + lift);
-  vec2 nearPoint = vec2(vUv.x * 3.3 - uTime * 0.019 * (0.8 + 0.35 * altitude), vUv.y * 1.55 + 2.4 - lift);
-  float far = fbm(farPoint);
-  float near = fbm(nearPoint + vec2(far * 0.35, 0.2));
-  float body = smoothstep(0.36, 0.6, far);
-  float wisp = smoothstep(0.46, 0.72, near);
-  float density = clamp(body * 0.92 + wisp * 0.5, 0.0, 1.0);
-  density *= 0.72 + 0.28 * altitude;
-  vec3 color = mix(uCloudLo, uCloudHi, clamp(far * 0.7 + near * 0.3, 0.0, 1.0));
-  gl_FragColor = vec4(color, density * skyAmp * uCloudGain * 0.84);
+  // Two banks of the same painted strip. The nearer one crosses the
+  // sky a little faster, so the layers slip past each other in the wind.
+  float wind = uTime * 0.011;
+  vec2 farUv = vec2(vUv.x * 0.92 + 0.15 - wind * 0.42, (vUv.y - 0.50) / 0.78);
+  vec2 nearUv = vec2(vUv.x * 1.28 + 0.48 - wind, (vUv.y - 0.36) / 0.95);
+  vec4 far = cloudStrip(farUv);
+  vec4 near = cloudStrip(nearUv);
+  float farAlpha = far.a * 0.62;
+  float nearAlpha = near.a;
+  vec3 farColor = mix(uCloudLo, uCloudHi, far.r);
+  vec3 nearColor = mix(uCloudLo, uCloudHi, near.r);
+  float coverCloud = farAlpha + nearAlpha * (1.0 - farAlpha);
+  vec3 cloud = coverCloud > 0.001
+    ? (farColor * farAlpha + nearColor * nearAlpha * (1.0 - farAlpha)) / coverCloud
+    : uCloudHi;
+  coverCloud *= uCloudGain * skyAmp;
+  if (uNight > 0.5) {
+    float star = smoothstep(0.62, 0.95, dot(texture2D(uPlate, vUv).rgb, vec3(0.3, 0.55, 0.15)));
+    coverCloud *= 1.0 - star;
+  }
+  gl_FragColor = vec4(cloud, coverCloud);
 }
 `;
 
@@ -102,7 +94,10 @@ type GateField = {
   cover: Uint8Array;
 };
 
+const CLOUD_STRIP = "/rooms/hogwarts-clouds.png";
+
 let gateTask: Promise<GateField | null> | null = null;
+let cloudTask: Promise<HTMLImageElement | null> | null = null;
 
 export function hogwartsDaySky(red: number, green: number, blue: number, y: number) {
   if (y > 450) return false;
@@ -128,10 +123,15 @@ export function hogwartsDayWater(red: number, green: number, blue: number, y: nu
 
 export type HogwartsLight = "day" | "sunset" | "night";
 
-const CLOUD_TONES: Record<HogwartsLight, { hi: [number, number, number]; lo: [number, number, number]; gain: number }> = {
-  day: { hi: [0.96, 0.97, 1], lo: [0.74, 0.8, 0.88], gain: 1 },
-  sunset: { hi: [0.98, 0.8, 0.7], lo: [0.8, 0.52, 0.48], gain: 0.96 },
-  night: { hi: [0.32, 0.4, 0.56], lo: [0.08, 0.12, 0.22], gain: 0.88 },
+const CLOUD_TONES: Record<HogwartsLight, {
+  hi: [number, number, number];
+  lo: [number, number, number];
+  gain: number;
+  night: number;
+}> = {
+  day: { hi: [1, 1, 1], lo: [0.73, 0.78, 0.86], gain: 0.92, night: 0 },
+  sunset: { hi: [1, 0.89, 0.73], lo: [0.58, 0.28, 0.25], gain: 1, night: 0 },
+  night: { hi: [0.55, 0.62, 0.76], lo: [0.12, 0.16, 0.28], gain: 0.46, night: 1 },
 };
 
 export function hogwartsPlateLight(meanLum: number, meanRed: number, meanBlue: number): HogwartsLight {
@@ -157,8 +157,8 @@ export function hogwartsSunPixel(red: number, green: number, blue: number) {
 }
 
 export async function createHogwartsScene(plate: HTMLImageElement): Promise<HogwartsScene | null> {
-  const gate = await loadGate();
-  if (!gate) return null;
+  const [gate, clouds] = await Promise.all([loadGate(), loadCloudStrip()]);
+  if (!gate || !clouds) return null;
   const pixels = imagePixels(plate);
   const cover = gate.cover.slice();
   const skyAmp = gate.skyAmp.slice();
@@ -203,17 +203,20 @@ export async function createHogwartsScene(plate: HTMLImageElement): Promise<Hogw
   gl.enableVertexAttribArray(uv);
   gl.vertexAttribPointer(uv, 2, gl.FLOAT, false, 16, 8);
 
-  upload(gl, program, "uPlate", 0, plateRaster(plate));
-  upload(gl, program, "uGate", 1, raster(packGate(waterAmp, skyAmp, cover)));
+  upload(gl, program, "uPlate", 0, plateRaster(plate), gl.CLAMP_TO_EDGE);
+  upload(gl, program, "uGate", 1, raster(packGate(waterAmp, skyAmp, cover)), gl.CLAMP_TO_EDGE);
+  upload(gl, program, "uClouds", 2, clouds, gl.REPEAT);
   const timeLoc = gl.getUniformLocation(program, "uTime");
   const hiLoc = gl.getUniformLocation(program, "uCloudHi");
   const loLoc = gl.getUniformLocation(program, "uCloudLo");
   const gainLoc = gl.getUniformLocation(program, "uCloudGain");
-  if (!timeLoc || !hiLoc || !loLoc || !gainLoc) return null;
+  const nightLoc = gl.getUniformLocation(program, "uNight");
+  if (!timeLoc || !hiLoc || !loLoc || !gainLoc || !nightLoc) return null;
   gl.uniform1f(timeLoc, 0);
   gl.uniform3f(hiLoc, tone.hi[0], tone.hi[1], tone.hi[2]);
   gl.uniform3f(loLoc, tone.lo[0], tone.lo[1], tone.lo[2]);
   gl.uniform1f(gainLoc, tone.gain);
+  gl.uniform1f(nightLoc, tone.night);
   return { canvas, gl, clock: 0, timeLoc };
 }
 
@@ -232,6 +235,15 @@ export function releaseHogwarts(scene: HogwartsScene | null) {
 function loadGate() {
   if (!gateTask) gateTask = buildGate();
   return gateTask;
+}
+
+function loadCloudStrip() {
+  if (!cloudTask) {
+    const image = new Image();
+    image.src = CLOUD_STRIP;
+    cloudTask = image.decode().then(() => image).catch(() => null);
+  }
+  return cloudTask;
 }
 
 async function buildGate(): Promise<GateField | null> {
@@ -309,14 +321,13 @@ function settleFurniture(pixels: Uint8ClampedArray, waterAmp: Uint8Array, cover:
   }
 }
 
-/** Open sky, feathered at the castle so clouds can cross it and still leave the stone alone. */
+/** Open sky, held back a few pixels from the stone so a cloud bank ends at the tower instead of outlining it. */
 function paintSky(sky: Uint8Array, waterAmp: Uint8Array, skyAmp: Uint8Array) {
   const skyDist = chamfer(sky);
   for (let index = 0; index < sky.length; index += 1) {
     skyAmp[index] = 0;
     if (!sky[index] || waterAmp[index]) continue;
-    const edge = Math.min(1, Math.max(0, (skyDist[index] - 30) / 28));
-    skyAmp[index] = Math.round(edge * 255);
+    skyAmp[index] = skyDist[index] > 3 ? 255 : 0;
   }
 }
 
@@ -541,17 +552,25 @@ function chamfer(mask: Uint8Array) {
   return dist;
 }
 
-function upload(gl: WebGLRenderingContext, program: WebGLProgram, name: string, unit: number, source: HTMLCanvasElement) {
+function upload(
+  gl: WebGLRenderingContext,
+  program: WebGLProgram,
+  name: string,
+  unit: number,
+  source: HTMLCanvasElement | HTMLImageElement,
+  wrapS: number,
+) {
   const texture = gl.createTexture();
   gl.activeTexture(gl.TEXTURE0 + unit);
   gl.bindTexture(gl.TEXTURE_2D, texture);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrapS);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-  gl.uniform1i(gl.getUniformLocation(program, name), unit);
+  const location = gl.getUniformLocation(program, name);
+  if (location) gl.uniform1i(location, unit);
 }
 
 function link(gl: WebGLRenderingContext, vert: string, frag: string) {
