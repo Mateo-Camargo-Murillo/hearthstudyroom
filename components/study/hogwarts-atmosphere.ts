@@ -131,8 +131,17 @@ const CLOUD_TONES: Record<HogwartsLight, {
 }> = {
   day: { hi: [1, 1, 1], lo: [0.73, 0.78, 0.86], gain: 0.92, night: 0 },
   sunset: { hi: [1, 0.89, 0.73], lo: [0.58, 0.28, 0.25], gain: 1, night: 0 },
-  night: { hi: [0.55, 0.62, 0.76], lo: [0.12, 0.16, 0.28], gain: 0.46, night: 1 },
+  night: { hi: [0.18, 0.28, 0.46], lo: [0.06, 0.14, 0.28], gain: 0.4, night: 1 },
 };
+
+/** Near-black roofs, slate, and lit windows. Night sky stays bluer than the masonry. */
+export function hogwartsNightBuilding(red: number, green: number, blue: number) {
+  if (red > blue + 20 && red > 45) return true;
+  const lum = (red + green + blue) / 3;
+  if (blue < 30 && green < 18 && lum < 24) return true;
+  if (lum > 16 && lum < 110 && Math.abs(blue - red) < 14 && Math.abs(green - red) < 14 && red > 14) return true;
+  return false;
+}
 
 export function hogwartsPlateLight(meanLum: number, meanRed: number, meanBlue: number): HogwartsLight {
   if (meanLum < 80) return "night";
@@ -163,10 +172,11 @@ export async function createHogwartsScene(plate: HTMLImageElement): Promise<Hogw
   const cover = gate.cover.slice();
   const skyAmp = gate.skyAmp.slice();
   const waterAmp = gate.waterAmp.slice();
-  paintSky(gate.sky, waterAmp, skyAmp);
+  const light = readLight(pixels, gate.sky);
+  if (light === "night") paintNightSky(pixels, waterAmp, skyAmp);
+  else paintSky(gate.sky, waterAmp, skyAmp);
   holdMoon(pixels, gate.sky, cover, skyAmp);
   settleFurniture(pixels, waterAmp, cover);
-  const light = readLight(pixels, gate.sky);
   const tone = CLOUD_TONES[light];
 
   const canvas = document.createElement("canvas");
@@ -328,6 +338,30 @@ function paintSky(sky: Uint8Array, waterAmp: Uint8Array, skyAmp: Uint8Array) {
     skyAmp[index] = 0;
     if (!sky[index] || waterAmp[index]) continue;
     skyAmp[index] = skyDist[index] > 3 ? 255 : 0;
+  }
+}
+
+/** Night clouds follow the night castle. The day silhouette does not, and its edge was drawing a second roof in the sky. */
+function paintNightSky(pixels: Uint8ClampedArray, waterAmp: Uint8Array, skyAmp: Uint8Array) {
+  const open = new Uint8Array(pixels.length / 4);
+  for (let y = 0; y < IMAGE_H; y += 1) {
+    for (let x = 0; x < IMAGE_W; x += 1) {
+      const index = y * IMAGE_W + x;
+      if (y > 480 || waterAmp[index]) continue;
+      const offset = index * 4;
+      const red = pixels[offset];
+      const green = pixels[offset + 1];
+      const blue = pixels[offset + 2];
+      if (hogwartsNightBuilding(red, green, blue)) continue;
+      if (blue > red + 12 && blue > 20) open[index] = 1;
+    }
+  }
+  const skyDist = chamfer(open);
+  for (let index = 0; index < open.length; index += 1) {
+    skyAmp[index] = 0;
+    if (!open[index]) continue;
+    const edge = Math.min(1, Math.max(0, (skyDist[index] - 16) / 28));
+    skyAmp[index] = Math.round(edge * 255);
   }
 }
 

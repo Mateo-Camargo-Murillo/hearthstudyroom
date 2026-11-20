@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   hogwartsCloudPixel,
   hogwartsDaySky,
+  hogwartsNightBuilding,
   hogwartsDayWater,
   hogwartsPlateLight,
   hogwartsSunPixel,
@@ -43,5 +44,9 @@ describe("hogwarts day masks", () => {
     expect(hogwartsCloudPixel(180, 140, 70, "night")).toBe(false);
     expect(hogwartsSunPixel(250, 185, 129)).toBe(true);
     expect(hogwartsSunPixel(212, 219, 230)).toBe(false);
+    expect(hogwartsNightBuilding(1, 5, 11)).toBe(true);
+    expect(hogwartsNightBuilding(206, 169, 144)).toBe(true);
+    expect(hogwartsNightBuilding(4, 21, 48)).toBe(false);
+    expect(hogwartsNightBuilding(57, 76, 108)).toBe(false);
   });
 });
