@@ -1,5 +1,7 @@
 const IMAGE_W = 1280;
 const IMAGE_H = 720;
+const RENDER_W = 1920;
+const RENDER_H = 1080;
 const DAY_PLATE = "/rooms/hogwarts-study-day.jpg";
 
 const VERT = `
@@ -17,14 +19,31 @@ precision mediump float;
 uniform sampler2D uPlate;
 uniform sampler2D uGate;
 uniform float uTime;
+uniform vec3 uCloudHi;
+uniform vec3 uCloudLo;
+uniform float uCloudGain;
 varying vec2 vUv;
 
-vec3 cloudSample(float drift, float bob, float x, float y) {
-  float sx = clamp(x - drift, 0.0, 1279.0);
-  float sy = clamp(y - bob - drift * 0.05, 0.0, 719.0);
-  vec2 sampleUv = vec2(sx / 1280.0, 1.0 - sy / 720.0);
-  if (texture2D(uGate, sampleUv).g < 0.22) sampleUv = vUv;
-  return texture2D(uPlate, sampleUv).rgb;
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+
+float fbm(vec2 p) {
+  float value = 0.0;
+  float weight = 0.5;
+  for (int octave = 0; octave < 5; octave += 1) {
+    value += weight * noise(p);
+    p = p * 2.07 + vec2(1.3, 0.7);
+    weight *= 0.5;
+  }
+  return value;
 }
 
 void main() {
@@ -32,13 +51,12 @@ void main() {
   float waterAmp = gate.r;
   float skyAmp = gate.g;
   float cover = gate.b;
-  if (cover < 0.004) {
+  if (waterAmp < 0.004 && skyAmp < 0.004) {
     gl_FragColor = vec4(0.0);
     return;
   }
   float x = vUv.x * 1280.0;
   float y = (1.0 - vUv.y) * 720.0;
-  vec3 color;
   if (waterAmp >= skyAmp) {
     float amp = waterAmp * 3.1;
     float ox = sin(x * 0.052 + y * 0.11 - uTime * 0.82) * amp * 0.7
@@ -49,17 +67,24 @@ void main() {
     float sy = clamp(y - oy, 0.0, 719.0);
     vec2 sampleUv = vec2(sx / 1280.0, 1.0 - sy / 720.0);
     if (texture2D(uGate, sampleUv).r < 0.06) sampleUv = vUv;
-    color = texture2D(uPlate, sampleUv).rgb;
-  } else {
-    // Steady wind. The return copy only blends in at the end of the loop.
-    float span = 42.0;
-    float phase = mod(uTime * 6.5, span);
-    float along = skyAmp * (0.85 + 0.15 * sin(y * 0.018));
-    float bob = sin(uTime * 0.18 + x * 0.004) * 2.0 * skyAmp;
-    float fade = smoothstep(0.78, 1.0, phase / span);
-    color = mix(cloudSample(phase * along, bob, x, y), cloudSample((phase - span) * along, bob, x, y), fade);
+    gl_FragColor = vec4(texture2D(uPlate, sampleUv).rgb, cover);
+    return;
   }
-  gl_FragColor = vec4(color, cover);
+
+  // Two depths of cloud, both carried by a steady wind. The field is continuous,
+  // so a cloud can cross the whole sky without snapping back into place.
+  float altitude = smoothstep(0.18, 0.92, vUv.y);
+  float lift = sin(uTime * 0.07 + vUv.x * 5.0) * 0.012;
+  vec2 farPoint = vec2(vUv.x * 1.7 - uTime * 0.011 * (0.75 + altitude), vUv.y * 0.85 + lift);
+  vec2 nearPoint = vec2(vUv.x * 3.3 - uTime * 0.019 * (0.8 + 0.35 * altitude), vUv.y * 1.55 + 2.4 - lift);
+  float far = fbm(farPoint);
+  float near = fbm(nearPoint + vec2(far * 0.35, 0.2));
+  float body = smoothstep(0.36, 0.6, far);
+  float wisp = smoothstep(0.46, 0.72, near);
+  float density = clamp(body * 0.92 + wisp * 0.5, 0.0, 1.0);
+  density *= 0.72 + 0.28 * altitude;
+  vec3 color = mix(uCloudLo, uCloudHi, clamp(far * 0.7 + near * 0.3, 0.0, 1.0));
+  gl_FragColor = vec4(color, density * skyAmp * uCloudGain * 0.84);
 }
 `;
 
@@ -80,10 +105,10 @@ type GateField = {
 let gateTask: Promise<GateField | null> | null = null;
 
 export function hogwartsDaySky(red: number, green: number, blue: number, y: number) {
-  if (y > 300) return false;
+  if (y > 450) return false;
   const lum = (red + green + blue) / 3;
   const chroma = Math.max(red, green, blue) - Math.min(red, green, blue);
-  if (blue > red + 22 && blue > green + 8 && blue > 130) return true;
+  if (blue > red + 24 && blue > green + 10 && blue > 150) return true;
   if (lum > 188 && chroma < 42 && y < 230 && blue > 140) return true;
   return false;
 }
@@ -102,6 +127,12 @@ export function hogwartsDayWater(red: number, green: number, blue: number, y: nu
 }
 
 export type HogwartsLight = "day" | "sunset" | "night";
+
+const CLOUD_TONES: Record<HogwartsLight, { hi: [number, number, number]; lo: [number, number, number]; gain: number }> = {
+  day: { hi: [0.96, 0.97, 1], lo: [0.74, 0.8, 0.88], gain: 1 },
+  sunset: { hi: [0.98, 0.8, 0.7], lo: [0.8, 0.52, 0.48], gain: 0.96 },
+  night: { hi: [0.32, 0.4, 0.56], lo: [0.08, 0.12, 0.22], gain: 0.88 },
+};
 
 export function hogwartsPlateLight(meanLum: number, meanRed: number, meanBlue: number): HogwartsLight {
   if (meanLum < 80) return "night";
@@ -132,13 +163,15 @@ export async function createHogwartsScene(plate: HTMLImageElement): Promise<Hogw
   const cover = gate.cover.slice();
   const skyAmp = gate.skyAmp.slice();
   const waterAmp = gate.waterAmp.slice();
+  paintSky(gate.sky, waterAmp, skyAmp);
   holdMoon(pixels, gate.sky, cover, skyAmp);
-  shapeClouds(pixels, gate.sky, waterAmp, skyAmp, cover);
   settleFurniture(pixels, waterAmp, cover);
+  const light = readLight(pixels, gate.sky);
+  const tone = CLOUD_TONES[light];
 
   const canvas = document.createElement("canvas");
-  canvas.width = IMAGE_W;
-  canvas.height = IMAGE_H;
+  canvas.width = RENDER_W;
+  canvas.height = RENDER_H;
   const gl = canvas.getContext("webgl", {
     alpha: true,
     premultipliedAlpha: false,
@@ -151,7 +184,7 @@ export async function createHogwartsScene(plate: HTMLImageElement): Promise<Hogw
   const program = link(gl, VERT, FRAG);
   if (!program) return null;
   gl.useProgram(program);
-  gl.viewport(0, 0, IMAGE_W, IMAGE_H);
+  gl.viewport(0, 0, RENDER_W, RENDER_H);
   gl.disable(gl.BLEND);
   gl.clearColor(0, 0, 0, 0);
 
@@ -170,11 +203,17 @@ export async function createHogwartsScene(plate: HTMLImageElement): Promise<Hogw
   gl.enableVertexAttribArray(uv);
   gl.vertexAttribPointer(uv, 2, gl.FLOAT, false, 16, 8);
 
-  upload(gl, program, "uPlate", 0, raster(pixels));
+  upload(gl, program, "uPlate", 0, plateRaster(plate));
   upload(gl, program, "uGate", 1, raster(packGate(waterAmp, skyAmp, cover)));
   const timeLoc = gl.getUniformLocation(program, "uTime");
-  if (!timeLoc) return null;
+  const hiLoc = gl.getUniformLocation(program, "uCloudHi");
+  const loLoc = gl.getUniformLocation(program, "uCloudLo");
+  const gainLoc = gl.getUniformLocation(program, "uCloudGain");
+  if (!timeLoc || !hiLoc || !loLoc || !gainLoc) return null;
   gl.uniform1f(timeLoc, 0);
+  gl.uniform3f(hiLoc, tone.hi[0], tone.hi[1], tone.hi[2]);
+  gl.uniform3f(loLoc, tone.lo[0], tone.lo[1], tone.lo[2]);
+  gl.uniform1f(gainLoc, tone.gain);
   return { canvas, gl, clock: 0, timeLoc };
 }
 
@@ -270,6 +309,17 @@ function settleFurniture(pixels: Uint8ClampedArray, waterAmp: Uint8Array, cover:
   }
 }
 
+/** Open sky, feathered at the castle so clouds can cross it and still leave the stone alone. */
+function paintSky(sky: Uint8Array, waterAmp: Uint8Array, skyAmp: Uint8Array) {
+  const skyDist = chamfer(sky);
+  for (let index = 0; index < sky.length; index += 1) {
+    skyAmp[index] = 0;
+    if (!sky[index] || waterAmp[index]) continue;
+    const edge = Math.min(1, Math.max(0, (skyDist[index] - 30) / 28));
+    skyAmp[index] = Math.round(edge * 255);
+  }
+}
+
 function holdMoon(pixels: Uint8ClampedArray, sky: Uint8Array, cover: Uint8Array, skyAmp: Uint8Array) {
   let sum = 0;
   let count = 0;
@@ -322,64 +372,6 @@ function holdMoon(pixels: Uint8ClampedArray, sky: Uint8Array, cover: Uint8Array,
   }
 }
 
-function shapeClouds(
-  pixels: Uint8ClampedArray,
-  sky: Uint8Array,
-  waterAmp: Uint8Array,
-  skyAmp: Uint8Array,
-  cover: Uint8Array,
-) {
-  const light = readLight(pixels, sky);
-  const skyDist = chamfer(sky);
-  const cloud = new Uint8Array(sky.length);
-  const sun = new Uint8Array(sky.length);
-  let sunCount = 0;
-  for (let index = 0; index < sky.length; index += 1) {
-    if (!sky[index] || waterAmp[index] || skyDist[index] < 32) continue;
-    const offset = index * 4;
-    const red = pixels[offset];
-    const green = pixels[offset + 1];
-    const blue = pixels[offset + 2];
-    if (hogwartsSunPixel(red, green, blue)) {
-      sun[index] = 1;
-      sunCount += 1;
-    } else if (hogwartsCloudPixel(red, green, blue, light)) cloud[index] = 1;
-  }
-  for (let pass = 0; pass < 4; pass += 1) {
-    const next = cloud.slice();
-    for (let y = 1; y < IMAGE_H - 1; y += 1) {
-      for (let x = 1; x < IMAGE_W - 1; x += 1) {
-        const index = y * IMAGE_W + x;
-        if (!sky[index] || cloud[index] || skyDist[index] < 32) continue;
-        const neighbors = cloud[index - 1] + cloud[index + 1] + cloud[index - IMAGE_W] + cloud[index + IMAGE_W];
-        if (neighbors >= 3) next[index] = 1;
-      }
-    }
-    cloud.set(next);
-  }
-  const cloudDist = chamfer(cloud);
-  let sunDist: Float32Array | null = null;
-  if (sunCount > 0) {
-    const clearSky = new Uint8Array(sky.length);
-    clearSky.fill(1);
-    for (let index = 0; index < sun.length; index += 1) if (sun[index]) clearSky[index] = 0;
-    sunDist = chamfer(clearSky);
-  }
-  for (let index = 0; index < sky.length; index += 1) {
-    if (waterAmp[index]) continue;
-    skyAmp[index] = 0;
-    cover[index] = 0;
-    if (!cloud[index]) continue;
-    const inside = Math.min(1, Math.max(0, (cloudDist[index] - 2) / 10));
-    const away = Math.min(1, Math.max(0, (skyDist[index] - 32) / 14));
-    const clearOfSun = sunDist ? Math.min(1, Math.max(0, (sunDist[index] - 26) / 18)) : 1;
-    const amp = inside * away * clearOfSun;
-    if (amp <= 0) continue;
-    skyAmp[index] = Math.round(amp * 255);
-    cover[index] = Math.round(amp * 255);
-  }
-}
-
 function readLight(pixels: Uint8ClampedArray, sky: Uint8Array): HogwartsLight {
   let lum = 0;
   let red = 0;
@@ -410,6 +402,18 @@ function packGate(waterAmp: Uint8Array, skyAmp: Uint8Array, cover: Uint8Array) {
     packed[offset + 3] = 255;
   }
   return packed;
+}
+
+function plateRaster(image: HTMLImageElement) {
+  const canvas = document.createElement("canvas");
+  const width = Math.max(IMAGE_W, image.naturalWidth || IMAGE_W);
+  const height = Math.max(IMAGE_H, image.naturalHeight || IMAGE_H);
+  canvas.width = width;
+  canvas.height = height;
+  const pen = canvas.getContext("2d");
+  if (!pen) return canvas;
+  pen.drawImage(image, 0, 0, width, height);
+  return canvas;
 }
 
 function raster(pixels: Uint8ClampedArray) {
