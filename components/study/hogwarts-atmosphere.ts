@@ -71,11 +71,16 @@ void main() {
   vec3 cloud = coverCloud > 0.001
     ? (farColor * farAlpha + nearColor * nearAlpha * (1.0 - farAlpha)) / coverCloud
     : uCloudHi;
-  coverCloud *= uCloudGain * skyAmp;
+  // The cloud body is solid, so the photograph cannot show through it.
+  // A half-transparent cloud was tracing every tower. The castle stays the photo.
   if (uNight > 0.5) {
-    float star = smoothstep(0.62, 0.95, dot(texture2D(uPlate, vUv).rgb, vec3(0.3, 0.55, 0.15)));
-    coverCloud *= 1.0 - star;
+    vec3 plate = texture2D(uPlate, vUv).rgb;
+    float star = smoothstep(0.62, 0.95, dot(plate, vec3(0.3, 0.55, 0.15)));
+    float body = clamp(coverCloud, 0.0, 1.0) * (1.0 - star);
+    gl_FragColor = vec4(cloud, body * skyAmp);
+    return;
   }
+  coverCloud *= uCloudGain * skyAmp;
   gl_FragColor = vec4(cloud, coverCloud);
 }
 `;
