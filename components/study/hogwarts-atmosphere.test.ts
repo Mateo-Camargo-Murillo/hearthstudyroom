@@ -3,6 +3,7 @@ import {
   hogwartsCloudPixel,
   hogwartsDaySky,
   hogwartsNightBuilding,
+  hogwartsNightSky,
   hogwartsDayWater,
   hogwartsPlateLight,
   hogwartsSunPixel,
@@ -48,5 +49,10 @@ describe("hogwarts day masks", () => {
     expect(hogwartsNightBuilding(206, 169, 144)).toBe(true);
     expect(hogwartsNightBuilding(4, 21, 48)).toBe(false);
     expect(hogwartsNightBuilding(57, 76, 108)).toBe(false);
+    expect(hogwartsNightSky(4, 21, 48)).toBe(true);
+    expect(hogwartsNightSky(32, 57, 97)).toBe(true);
+    expect(hogwartsNightSky(220, 222, 230)).toBe(true);
+    expect(hogwartsNightSky(1, 5, 11)).toBe(false);
+    expect(hogwartsNightSky(206, 169, 144)).toBe(false);
   });
 });

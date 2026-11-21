@@ -143,6 +143,14 @@ export function hogwartsNightBuilding(red: number, green: number, blue: number) 
   return false;
 }
 
+/** Open night sky. Dark roofs stay out: they are only a little bluer than black. */
+export function hogwartsNightSky(red: number, green: number, blue: number) {
+  const lum = (red + green + blue) / 3;
+  if (lum > 180 && Math.abs(red - blue) < 35 && Math.abs(red - green) < 35) return true;
+  if (blue < 32 || lum < 15 || lum > 155) return false;
+  return blue > red + 26 && blue + 4 >= green;
+}
+
 export function hogwartsPlateLight(meanLum: number, meanRed: number, meanBlue: number): HogwartsLight {
   if (meanLum < 80) return "night";
   if (meanRed > meanBlue + 8) return "sunset";
@@ -341,27 +349,78 @@ function paintSky(sky: Uint8Array, waterAmp: Uint8Array, skyAmp: Uint8Array) {
   }
 }
 
-/** Night clouds follow the night castle. The day silhouette does not, and its edge was drawing a second roof in the sky. */
+/**
+ * Night clouds stop on the night stone. The matte is only on or off:
+ * a wide fade around the towers was a second, transparent castle.
+ * The day roofline does not match this plate, so it is not reused.
+ * Dark patches inside the clouds are not the castle, so they stay sky.
+ */
 function paintNightSky(pixels: Uint8ClampedArray, waterAmp: Uint8Array, skyAmp: Uint8Array) {
-  const open = new Uint8Array(pixels.length / 4);
-  for (let y = 0; y < IMAGE_H; y += 1) {
+  const band = 500;
+  const solid = new Uint8Array(IMAGE_W * IMAGE_H);
+  const window = new Uint8Array(IMAGE_W * IMAGE_H);
+  for (let y = 0; y < band; y += 1) {
     for (let x = 0; x < IMAGE_W; x += 1) {
       const index = y * IMAGE_W + x;
-      if (y > 480 || waterAmp[index]) continue;
+      if (waterAmp[index]) continue;
       const offset = index * 4;
       const red = pixels[offset];
       const green = pixels[offset + 1];
       const blue = pixels[offset + 2];
-      if (hogwartsNightBuilding(red, green, blue)) continue;
-      if (blue > red + 12 && blue > 20) open[index] = 1;
+      if (hogwartsNightSky(red, green, blue)) continue;
+      solid[index] = 1;
+      if (red > blue + 20 && red > 80) window[index] = 1;
     }
   }
-  const skyDist = chamfer(open);
-  for (let index = 0; index < open.length; index += 1) {
-    skyAmp[index] = 0;
-    if (!open[index]) continue;
-    const edge = Math.min(1, Math.max(0, (skyDist[index] - 16) / 28));
-    skyAmp[index] = Math.round(edge * 255);
+  const seen = new Uint8Array(solid.length);
+  const occluder = new Uint8Array(solid.length);
+  const queue = new Int32Array(solid.length);
+  const members: number[] = [];
+  for (let start = 0; start < solid.length; start += 1) {
+    if (!solid[start] || seen[start]) continue;
+    let head = 0;
+    let tail = 0;
+    let touchesLand = false;
+    let hasWindow = false;
+    queue[tail] = start;
+    tail += 1;
+    seen[start] = 1;
+    members.length = 0;
+    while (head < tail) {
+      const index = queue[head];
+      head += 1;
+      members.push(index);
+      const x = index % IMAGE_W;
+      if (Math.floor(index / IMAGE_W) >= band - 12) touchesLand = true;
+      if (window[index]) hasWindow = true;
+      const push = (next: number) => {
+        if (!solid[next] || seen[next]) return;
+        seen[next] = 1;
+        queue[tail] = next;
+        tail += 1;
+      };
+      if (x > 0) push(index - 1);
+      if (x + 1 < IMAGE_W) push(index + 1);
+      if (index >= IMAGE_W) push(index - IMAGE_W);
+      if (index + IMAGE_W < solid.length) push(index + IMAGE_W);
+    }
+    if (!hasWindow && !touchesLand) continue;
+    for (const index of members) occluder[index] = 1;
+  }
+  const allowed = new Uint8Array(solid.length);
+  const seeds: number[] = [];
+  for (let y = 0; y < band; y += 1) {
+    for (let x = 0; x < IMAGE_W; x += 1) {
+      const index = y * IMAGE_W + x;
+      if (occluder[index] || waterAmp[index]) continue;
+      allowed[index] = 1;
+      if (y === 0) seeds.push(index);
+    }
+  }
+  const sky = flood(allowed, seeds);
+  const skyDist = chamfer(sky);
+  for (let index = 0; index < sky.length; index += 1) {
+    skyAmp[index] = sky[index] && !waterAmp[index] && skyDist[index] > 4 ? 255 : 0;
   }
 }
 
