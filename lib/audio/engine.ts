@@ -1,3 +1,4 @@
+import { ambienceBed } from "@/lib/audio/ambience";
 import { startPiece } from "@/lib/audio/music";
 import type { MusicId } from "@/lib/music";
 import type { SoundId } from "@/lib/sounds";
@@ -131,19 +132,14 @@ export class SoundEngine {
   }
 
   private buffer(context: AudioContext, id: SoundId) {
-    const kind = id === "brown-noise" || id === "ocean" || id === "wind" || id === "fireplace" ? "brown" : "white";
-    const cached = this.noiseCache.get(kind);
+    const cached = this.noiseCache.get(id);
     if (cached) return cached;
-    const seconds = 2;
-    const buffer = context.createBuffer(1, context.sampleRate * seconds, context.sampleRate);
-    const data = buffer.getChannelData(0);
-    let brown = 0;
-    for (let index = 0; index < data.length; index += 1) {
-      const white = Math.random() * 2 - 1;
-      brown = (brown + 0.02 * white) / 1.02;
-      data[index] = kind === "brown" ? Math.max(-1, Math.min(1, brown * 3.5)) : white;
-    }
-    this.noiseCache.set(kind, buffer);
+    const rendered = ambienceBed(id, context.sampleRate);
+    if (!rendered) return null;
+    const buffer = context.createBuffer(2, rendered.left.length, context.sampleRate);
+    buffer.getChannelData(0).set(rendered.left);
+    buffer.getChannelData(1).set(rendered.right);
+    this.noiseCache.set(id, buffer);
     return buffer;
   }
 }
@@ -154,53 +150,51 @@ function aim(context: AudioContext, gain: GainNode, value: number) {
   gain.gain.setValueAtTime(next, context.currentTime);
 }
 
-function startLayer(context: AudioContext, destination: GainNode, id: SoundId, buffer: AudioBuffer): Stop {
+function startLayer(context: AudioContext, destination: GainNode, id: SoundId, buffer: AudioBuffer | null): Stop {
   const stops: Stop[] = [];
-  const loop = (type: BiquadFilterType, frequency: number, q: number, amount: number) => {
+  if (buffer) {
     const source = context.createBufferSource();
     source.buffer = buffer;
     source.loop = true;
-    const filter = context.createBiquadFilter();
-    filter.type = type;
-    filter.frequency.value = frequency;
-    filter.Q.value = q;
-    const layer = context.createGain();
-    layer.gain.value = amount;
-    source.connect(filter);
-    filter.connect(layer);
-    layer.connect(destination);
+    source.connect(destination);
     source.start();
     stops.push(() => source.stop());
-  };
-
-  if (id === "rain" || id === "heavy-rain") {
-    loop("bandpass", id === "heavy-rain" ? 680 : 1100, 0.55, id === "heavy-rain" ? 1.35 : 1.05);
-    if (id === "heavy-rain") loop("lowpass", 240, 0.7, 0.7);
   }
-  if (id === "fireplace") loop("lowpass", 420, 0.6, 0.8);
-  if (id === "cafe") loop("bandpass", 700, 0.5, 0.45);
-  if (id === "thunderstorm") loop("lowpass", 240, 0.5, 0.85);
-  if (id === "ocean") loop("lowpass", 360, 0.7, 0.8);
-  if (id === "forest") loop("lowpass", 900, 0.4, 0.25);
-  if (id === "wind") loop("bandpass", 500, 0.3, 0.55);
-  if (id === "white-noise") loop("highpass", 180, 0.2, 0.35);
-  if (id === "brown-noise") loop("lowpass", 800, 0.2, 0.7);
 
   let cancelled = false;
   let timer = 0;
+  let keysLeft = 0;
   const burst = () => {
     if (cancelled) return;
-    if (id === "rain" || id === "heavy-rain" || id === "thunderstorm") droplet(context, destination, buffer);
-    if (id === "fireplace") crackle(context, destination, buffer);
-    if (id === "cafe" && Math.random() > 0.72) clink(context, destination);
-    if (id === "thunderstorm" && Math.random() > 0.86) thunder(context, destination);
-    if (id === "forest" && Math.random() > 0.55) bird(context, destination);
-    if (id === "keyboard") click(context, destination, buffer);
-    if (id === "ocean") swell(context, destination);
-    const wait = id === "keyboard" ? 90 + Math.random() * 280 : id === "heavy-rain" ? 40 + Math.random() * 90 : 120 + Math.random() * 260;
-    timer = window.setTimeout(burst, wait);
+    let wait = 0;
+    if (id === "rain" || id === "heavy-rain") {
+      closeDrop(context, destination, id === "heavy-rain");
+      wait = 1600 + Math.random() * 2400;
+    } else if (id === "thunderstorm") {
+      if (Math.random() > 0.55) thunder(context, destination);
+      else closeDrop(context, destination, true);
+      wait = 4200 + Math.random() * 7000;
+    } else if (id === "fireplace") {
+      pop(context, destination);
+      wait = 700 + Math.random() * 1600;
+    } else if (id === "cafe") {
+      clink(context, destination);
+      wait = 4500 + Math.random() * 7000;
+    } else if (id === "forest") {
+      bird(context, destination);
+      wait = 1800 + Math.random() * 3200;
+    } else if (id === "keyboard") {
+      const heavy = keysLeft === 0 && Math.random() > 0.82;
+      keystroke(context, destination, heavy);
+      if (keysLeft <= 0) keysLeft = 3 + Math.floor(Math.random() * 8);
+      keysLeft -= 1;
+      wait = keysLeft > 0 ? 55 + Math.random() * 120 : 380 + Math.random() * 1400;
+    }
+    if (wait > 0) timer = window.setTimeout(burst, wait);
   };
-  if (id !== "white-noise" && id !== "brown-noise" && id !== "wind") timer = window.setTimeout(burst, 200);
+  if (id === "rain" || id === "heavy-rain" || id === "thunderstorm" || id === "fireplace" || id === "cafe" || id === "forest" || id === "keyboard") {
+    timer = window.setTimeout(burst, id === "keyboard" ? 120 : 600);
+  }
 
   return () => {
     cancelled = true;
@@ -227,113 +221,133 @@ function levelFor(id: SoundId) {
   return 0.6;
 }
 
-function droplet(context: AudioContext, destination: AudioNode, buffer: AudioBuffer) {
-  const source = context.createBufferSource();
-  source.buffer = buffer;
-  const filter = context.createBiquadFilter();
-  filter.type = "bandpass";
-  filter.frequency.value = 1400 + Math.random() * 2200;
-  const gain = context.createGain();
-  const now = context.currentTime;
-  gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.exponentialRampToValueAtTime(0.12 + Math.random() * 0.18, now + 0.01);
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
-  source.connect(filter);
-  filter.connect(gain);
-  gain.connect(destination);
-  source.start(now);
-  source.stop(now + 0.1);
+function closeDrop(context: AudioContext, destination: AudioNode, heavy: boolean) {
+  const rate = context.sampleRate;
+  const seconds = heavy ? 0.045 : 0.028;
+  playNoise(context, destination, seconds, 0.22, 4800, (index) => {
+    const n = Math.random() * 2 - 1;
+    const click = Math.exp(-index / (rate * 0.0012));
+    const body = Math.exp(-index / (rate * (heavy ? 0.012 : 0.007)));
+    return n * (click * 0.45 + body * (0.35 + (heavy ? 0.25 : 0)));
+  });
 }
 
-function crackle(context: AudioContext, destination: AudioNode, buffer: AudioBuffer) {
-  const source = context.createBufferSource();
-  source.buffer = buffer;
-  const filter = context.createBiquadFilter();
-  filter.type = "highpass";
-  filter.frequency.value = 1800;
-  const gain = context.createGain();
-  const now = context.currentTime;
-  gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.exponentialRampToValueAtTime(0.2, now + 0.005);
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
-  source.connect(filter);
-  filter.connect(gain);
-  gain.connect(destination);
-  source.start(now);
-  source.stop(now + 0.06);
+function pop(context: AudioContext, destination: AudioNode) {
+  playNoise(context, destination, 0.02, 0.16, 6500, (index) => {
+    const n = Math.random() * 2 - 1;
+    return n * Math.exp(-index / (context.sampleRate * 0.0022));
+  });
 }
 
 function clink(context: AudioContext, destination: AudioNode) {
-  const osc = context.createOscillator();
-  osc.type = "sine";
-  osc.frequency.value = 1800 + Math.random() * 800;
-  const gain = context.createGain();
   const now = context.currentTime;
+  const base = 1200 + Math.random() * 900;
+  const gain = context.createGain();
   gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.exponentialRampToValueAtTime(0.05, now + 0.005);
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
-  osc.connect(gain);
+  gain.gain.exponentialRampToValueAtTime(0.04, now + 0.003);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
+  for (const [index, ratio] of [1, 1.51, 2.27].entries()) {
+    const osc = context.createOscillator();
+    osc.type = "sine";
+    osc.frequency.value = base * ratio;
+    const partial = context.createGain();
+    partial.gain.value = index === 0 ? 0.7 : 0.22;
+    osc.connect(partial);
+    partial.connect(gain);
+    osc.start(now);
+    osc.stop(now + 0.22);
+  }
   gain.connect(destination);
-  osc.start(now);
-  osc.stop(now + 0.2);
+  const delay = context.createDelay();
+  delay.delayTime.value = 0.04;
+  const echo = context.createGain();
+  echo.gain.value = 0.28;
+  gain.connect(delay);
+  delay.connect(echo);
+  echo.connect(destination);
 }
 
 function thunder(context: AudioContext, destination: AudioNode) {
-  const osc = context.createOscillator();
-  osc.type = "sine";
-  osc.frequency.setValueAtTime(90, context.currentTime);
-  osc.frequency.exponentialRampToValueAtTime(40, context.currentTime + 1.2);
-  const gain = context.createGain();
-  const now = context.currentTime;
-  gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.exponentialRampToValueAtTime(0.35, now + 0.08);
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.6);
-  osc.connect(gain);
-  gain.connect(destination);
-  osc.start(now);
-  osc.stop(now + 1.7);
+  const seconds = 1.5 + Math.random() * 1.7;
+  const distant = 0.12 + Math.random() * 0.16;
+  playNoise(context, destination, seconds, distant, 1600, (index) => {
+    const t = index / context.sampleRate;
+    const n = Math.random() * 2 - 1;
+    const attack = Math.min(1, t / 0.05);
+    const decay = Math.exp(-t / 1.2);
+    const roll = 0.7 + 0.3 * Math.sin(t * 8) * Math.exp(-t / 1.5);
+    const crack = t < 0.02 ? (1 - t / 0.02) : 0;
+    return n * (attack * decay * roll * 0.85 + crack * 0.4);
+  });
 }
 
 function bird(context: AudioContext, destination: AudioNode) {
-  const osc = context.createOscillator();
-  osc.type = "sine";
   const now = context.currentTime;
-  const start = 1800 + Math.random() * 1200;
-  osc.frequency.setValueAtTime(start, now);
-  osc.frequency.exponentialRampToValueAtTime(start * 1.4, now + 0.12);
-  const gain = context.createGain();
-  gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.exponentialRampToValueAtTime(0.04, now + 0.02);
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
-  osc.connect(gain);
-  gain.connect(destination);
-  osc.start(now);
-  osc.stop(now + 0.2);
+  const notes = 1 + Math.floor(Math.random() * 3);
+  const base = 1900 + Math.random() * 1600;
+  for (let note = 0; note < notes; note += 1) {
+    const t = now + note * (0.08 + Math.random() * 0.05);
+    const osc = context.createOscillator();
+    osc.type = "sine";
+    const start = base * (0.92 + Math.random() * 0.16);
+    const rise = Math.random() > 0.35;
+    osc.frequency.setValueAtTime(rise ? start : start * 1.28, t);
+    osc.frequency.exponentialRampToValueAtTime(rise ? start * (1.18 + Math.random() * 0.2) : start, t + 0.07);
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.028 + Math.random() * 0.016, t + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.085);
+    osc.connect(gain);
+    gain.connect(destination);
+    osc.start(t);
+    osc.stop(t + 0.1);
+  }
 }
 
-function click(context: AudioContext, destination: AudioNode, buffer: AudioBuffer) {
+function keystroke(context: AudioContext, destination: AudioNode, heavy: boolean) {
+  playNoise(context, destination, heavy ? 0.028 : 0.016, heavy ? 0.22 : 0.14, heavy ? 1800 : 7000, (index) => {
+    const n = Math.random() * 2 - 1;
+    const click = Math.exp(-index / (context.sampleRate * 0.0011));
+    const thock = Math.exp(-index / (context.sampleRate * (heavy ? 0.01 : 0.0045)));
+    return n * (click * 0.65 + thock * (heavy ? 0.8 : 0.35));
+  });
+}
+
+function playNoise(
+  context: AudioContext,
+  destination: AudioNode,
+  seconds: number,
+  amount: number,
+  cutoff: number,
+  shape: (index: number, length: number) => number,
+) {
+  const length = Math.max(1, Math.floor(context.sampleRate * seconds));
+  const buffer = context.createBuffer(1, length, context.sampleRate);
+  const data = buffer.getChannelData(0);
+  let peak = 0;
+  for (let index = 0; index < length; index += 1) {
+    data[index] = shape(index, length);
+    peak = Math.max(peak, Math.abs(data[index]));
+  }
+  if (peak > 0) {
+    const gain = 0.9 / peak;
+    for (let index = 0; index < length; index += 1) data[index] *= gain;
+  }
   const source = context.createBufferSource();
   source.buffer = buffer;
   const filter = context.createBiquadFilter();
-  filter.type = "highpass";
-  filter.frequency.value = 2500;
+  filter.type = "lowpass";
+  filter.frequency.value = cutoff;
   const gain = context.createGain();
   const now = context.currentTime;
   gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.exponentialRampToValueAtTime(0.25, now + 0.002);
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.03);
+  gain.gain.exponentialRampToValueAtTime(amount, now + Math.min(0.03, seconds * 0.2));
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + seconds);
   source.connect(filter);
   filter.connect(gain);
   gain.connect(destination);
   source.start(now);
-  source.stop(now + 0.04);
-}
-
-function swell(context: AudioContext, destination: GainNode) {
-  const now = context.currentTime;
-  const current = Math.max(destination.gain.value, 0.2);
-  destination.gain.setTargetAtTime(current * 0.75, now, 0.4);
-  destination.gain.setTargetAtTime(current, now + 1.6, 0.8);
+  source.stop(now + seconds + 0.02);
 }
 
 let engine: SoundEngine | null = null;
