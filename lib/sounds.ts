@@ -19,15 +19,15 @@ export type SoundDefinition = {
 };
 
 export const SOUNDS: SoundDefinition[] = [
-  { id: "rain", name: "Rain", description: "Steady rain on a window.", premium: false },
-  { id: "fireplace", name: "Fireplace", description: "A low fire and the occasional crack.", premium: false },
-  { id: "cafe", name: "Café ambience", description: "A soft room tone, cups, and distance.", premium: false },
-  { id: "heavy-rain", name: "Heavy rain", description: "A thicker downpour.", premium: true },
-  { id: "thunderstorm", name: "Thunderstorm", description: "Rain with far-off thunder.", premium: true },
-  { id: "ocean", name: "Ocean waves", description: "A slow wash and retreat.", premium: true },
-  { id: "forest", name: "Forest birds", description: "Sparse calls over a green hush.", premium: true },
-  { id: "wind", name: "Wind", description: "Air moving past the eaves.", premium: true },
-  { id: "keyboard", name: "Keyboard typing", description: "An irregular, quiet click.", premium: true },
+  { id: "rain", name: "Rain", description: "A long recording of rain, with the quieter stretches left intact.", premium: false },
+  { id: "fireplace", name: "Fireplace", description: "A real campfire: low flame and the odd pop.", premium: false },
+  { id: "cafe", name: "Café ambience", description: "A restaurant room, heard from across the floor.", premium: false },
+  { id: "heavy-rain", name: "Heavy rain", description: "A dense downpour, turned down so it sits with the other beds.", premium: true },
+  { id: "thunderstorm", name: "Thunderstorm", description: "Rain with distant thunder, the loudest cracks held back.", premium: true },
+  { id: "ocean", name: "Ocean waves", description: "Waves breaking and pulling back on a coast.", premium: true },
+  { id: "forest", name: "Forest birds", description: "A quiet wood with occasional birds.", premium: true },
+  { id: "wind", name: "Wind", description: "Wind in a forest, with a few distant birds.", premium: true },
+  { id: "keyboard", name: "Keyboard typing", description: "Someone typing, with real pauses.", premium: true },
   { id: "white-noise", name: "White noise", description: "An even hiss for covering the room.", premium: true },
   { id: "brown-noise", name: "Brown noise", description: "A deeper, softer mask.", premium: true },
 ];

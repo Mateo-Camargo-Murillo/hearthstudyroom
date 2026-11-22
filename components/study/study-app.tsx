@@ -389,7 +389,11 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
     }
   }, [ready, musicOn, musicId, musicVolume]);
 
-  useEffect(() => () => getSoundEngine().stopMusic(), []);
+  useEffect(() => () => {
+    const engine = getSoundEngine();
+    engine.stop();
+    engine.stopMusic();
+  }, []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {

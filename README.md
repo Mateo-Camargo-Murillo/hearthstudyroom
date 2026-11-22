@@ -7,7 +7,7 @@ The free rooms work without an account. An account keeps that desk across device
 ## How it is built
 
 - Next.js, TypeScript, Tailwind, and shadcn/ui
-- Rooms are the same painted interiors, delivered as 3840×2160 plates so a large monitor is not stretching the original 1280×720 files. There is no separate native 4K master; fine detail is recovered from those paintings. Sounds are synthesized in the browser with the Web Audio API. Nothing is copied from another product, and nothing plays until you press play.
+- Rooms are the same painted interiors, delivered as 3840×2160 plates so a large monitor is not stretching the original 1280×720 files. There is no separate native 4K master; fine detail is recovered from those paintings. Rain, fire, café, storms, ocean, forest, wind, and typing are field recordings in `public/sounds` (see `public/sounds/CREDITS.md`). White noise and brown noise are generated masks. Nothing plays until you press play.
 - The timer stores an end timestamp. Hiding the tab does not stretch or shrink the minute.
 - Accounts and study data use Supabase when `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and, for billing and contact, `SUPABASE_SERVICE_ROLE_KEY` are set.
 - Until those are set, Hearth uses its own tables: PGlite in local development, and the hosted Postgres database when this app is published. Passwords are hashed. Sessions live in an httpOnly cookie.
@@ -110,7 +110,7 @@ These are not finished, and they are labeled as such in the product:
 
 - Privacy, terms, and the subscription policy are drafts. They need a lawyer. They do not claim that compliance was reviewed.
 - The contact form stores a message. It does not send email. Choose a public contact address.
-- Sounds are synthesized, not field recordings. Room art is original painted illustration in `public/rooms`. Replace a file with the same name if you commission different art. The paintings are the rooms; they are not CSS gradients.
+- Environmental sounds are Mixkit field recordings, licensed for a commercial product. The file, creator, and license are in `public/sounds/CREDITS.md`. White noise and brown noise are still generated. Room art is original painted illustration in `public/rooms`. Replace a file with the same name if you commission different art. The paintings are the rooms; they are not CSS gradients.
 - Email verification and password reset in the built-in database show the code on screen, because there is no mail provider. Supabase sends the real email.
 - There is no social login, team plan, or native app.
 - The “no ads” Premium line is a promise about a future ad placement. There are no ads now.
