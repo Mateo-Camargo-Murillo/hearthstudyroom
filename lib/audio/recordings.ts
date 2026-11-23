@@ -16,7 +16,14 @@ export type FieldRecording = {
  * volume. The files are already level-matched, so this stays under 1 and
  * leaves room when several sounds play together.
  */
-export const RECORDING_GAIN = 0.78;
+export const RECORDING_GAIN = 0.72;
+
+/** Bumps the request URL so a browser cannot keep playing the previous encode. */
+export const SOUND_ASSET_VERSION = "3";
+
+export function soundUrl(file: string) {
+  return `${file}?v=${SOUND_ASSET_VERSION}`;
+}
 
 export const FIELD_RECORDINGS: FieldRecording[] = [
   {
@@ -55,8 +62,8 @@ export const FIELD_RECORDINGS: FieldRecording[] = [
     id: "thunderstorm",
     file: "/sounds/thunderstorm.m4a",
     fadeSeconds: 1.4,
-    title: "Thunderstorm, edited from four Mixkit storm recordings",
-    mixkitId: 2402,
+    title: "Calm thunderstorm in the jungle",
+    mixkitId: 2415,
     page: "https://mixkit.co/free-sound-effects/thunder/",
   },
   {

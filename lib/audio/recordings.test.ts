@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { FIELD_RECORDINGS, loopOverlap, RECORDING_GAIN } from "@/lib/audio/recordings";
+import { FIELD_RECORDINGS, loopOverlap, RECORDING_GAIN, soundUrl, SOUND_ASSET_VERSION } from "@/lib/audio/recordings";
 import { SOUNDS, type SoundId } from "@/lib/sounds";
 
 describe("field recordings", () => {
@@ -19,6 +19,7 @@ describe("field recordings", () => {
     expect(loopOverlap(1, 0.8).fade).toBe(0);
     expect(RECORDING_GAIN).toBeGreaterThan(0.4);
     expect(RECORDING_GAIN).toBeLessThan(1);
+    expect(soundUrl("/sounds/rain.m4a")).toBe(`/sounds/rain.m4a?v=${SOUND_ASSET_VERSION}`);
   });
 
   it("ships stereo 44.1 kHz files that stay under full scale", () => {
@@ -28,14 +29,16 @@ describe("field recordings", () => {
       expect(statSync(file).size, recording.file).toBeGreaterThan(80_000);
       const probe = execFileSync(
         "ffprobe",
-        ["-v", "error", "-show_entries", "stream=codec_name,sample_rate,channels", "-show_entries", "format=duration", "-of", "json", file],
+        ["-v", "error", "-show_entries", "stream=codec_name,sample_rate,channels,bit_rate", "-show_entries", "format=duration,bit_rate", "-of", "json", file],
         { encoding: "utf8" },
       );
-      const parsed = JSON.parse(probe) as { streams: { codec_name: string; sample_rate: string; channels: number }[]; format: { duration: string } };
+      const parsed = JSON.parse(probe) as { streams: { codec_name: string; sample_rate: string; channels: number; bit_rate?: string }[]; format: { duration: string; bit_rate?: string } };
       const stream = parsed.streams[0];
       expect(stream.codec_name, recording.id).toBe("aac");
       expect(stream.sample_rate, recording.id).toBe("44100");
       expect(stream.channels, recording.id).toBe(2);
+      const bitrate = Number(stream.bit_rate || parsed.format.bit_rate || 0);
+      expect(bitrate, recording.id).toBeGreaterThanOrEqual(140_000);
       expect(Number(parsed.format.duration), recording.id).toBeGreaterThan(20);
 
       const stats = spawnSync("ffmpeg", ["-hide_banner", "-i", file, "-af", "astats=metadata=1:reset=0", "-f", "null", "-"], { encoding: "utf8" });

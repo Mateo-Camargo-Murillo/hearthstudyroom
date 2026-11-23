@@ -23,7 +23,7 @@ export const SOUNDS: SoundDefinition[] = [
   { id: "fireplace", name: "Fireplace", description: "A real campfire: low flame and the odd pop.", premium: false },
   { id: "cafe", name: "Café ambience", description: "A restaurant room, heard from across the floor.", premium: false },
   { id: "heavy-rain", name: "Heavy rain", description: "A dense downpour, turned down so it sits with the other beds.", premium: true },
-  { id: "thunderstorm", name: "Thunderstorm", description: "Rain with distant thunder, the loudest cracks held back.", premium: true },
+  { id: "thunderstorm", name: "Thunderstorm", description: "One take of a calm jungle storm.", premium: true },
   { id: "ocean", name: "Ocean waves", description: "Waves breaking and pulling back on a coast.", premium: true },
   { id: "forest", name: "Forest birds", description: "A quiet wood with occasional birds.", premium: true },
   { id: "wind", name: "Wind", description: "Wind in a forest, with a few distant birds.", premium: true },
