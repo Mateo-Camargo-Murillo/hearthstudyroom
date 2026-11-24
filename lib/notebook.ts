@@ -1,3 +1,4 @@
+import { localDateKey } from "@/lib/stats";
 import type { Task } from "@/lib/types";
 
 export type StudySubject = {
@@ -15,6 +16,14 @@ export type StudyNote = {
   updatedAt: string;
 };
 
+export type PlanBlock = {
+  id: string;
+  subject: string;
+  time: string;
+  goal: string;
+  done: boolean;
+};
+
 export type StudyReflection = {
   id: string;
   body: string;
@@ -26,13 +35,22 @@ export type NotebookData = {
   subjects: StudySubject[];
   notes: StudyNote[];
   plan: string;
+  blocks: PlanBlock[];
   reflections: StudyReflection[];
+};
+
+export const REFLECTION_PLACEHOLDER = "What went well?\n\nWhat should I review next?";
+
+export type TextEdit = {
+  value: string;
+  selectionStart: number;
+  selectionEnd: number;
 };
 
 const KEY = "hearth.notes.v1";
 
 export function emptyNotebook(): NotebookData {
-  return { subjects: [], notes: [], plan: "", reflections: [] };
+  return { subjects: [], notes: [], plan: "", blocks: [], reflections: [] };
 }
 
 export function notesKey(userId: string | null) {
@@ -119,7 +137,31 @@ export function parseNotebook(value: unknown): NotebookData {
         return [{ id: row.id, body: text(row.body, 8000), createdAt, updatedAt: text(row.updatedAt, 40) || createdAt }];
       }).slice(0, 100)
     : [];
-  return { subjects, notes, plan: text(record.plan, 8000), reflections };
+  const plan = text(record.plan, 8000);
+  const blocks = parseBlocks(record.blocks, plan);
+  return { subjects, notes, plan: blocks.length > 0 ? blocksToPlan(blocks) : plan, blocks, reflections };
+}
+
+function parseBlocks(value: unknown, legacyPlan: string): PlanBlock[] {
+  if (Array.isArray(value)) {
+    const parsed = value.flatMap((item) => {
+      if (!item || typeof item !== "object") return [];
+      const row = item as Record<string, unknown>;
+      if (typeof row.id !== "string" || row.id.trim() === "") return [];
+      return [{
+        id: row.id.slice(0, 80),
+        subject: text(row.subject, 60),
+        time: text(row.time, 24),
+        goal: text(row.goal, 800),
+        done: row.done === true,
+      }];
+    }).slice(0, 40);
+    if (parsed.length > 0 || !legacyPlan.trim()) return parsed;
+  }
+  return legacyPlan.split("\n").map((line) => line.trim()).filter(Boolean).slice(0, 40).map((line, index) => {
+    const done = line.startsWith("[x] ");
+    return { id: `legacy-plan-${index}`, subject: "", time: "", goal: (done ? line.slice(4) : line).slice(0, 800), done };
+  });
 }
 
 export function loadNotebook(userId: string | null): NotebookData {
@@ -138,7 +180,157 @@ export function saveNotebook(userId: string | null, data: NotebookData) {
 }
 
 export function notebookIsEmpty(data: NotebookData) {
-  return data.subjects.length === 0 && data.notes.length === 0 && data.plan.trim() === "" && data.reflections.length === 0;
+  return data.subjects.length === 0
+    && data.notes.length === 0
+    && data.reflections.length === 0
+    && data.blocks.length === 0
+    && data.plan.trim() === "";
+}
+
+export function blocksToPlan(blocks: PlanBlock[]) {
+  return blocks
+    .map((block) => {
+      const head = [block.subject.trim(), block.time.trim()].filter(Boolean).join(" · ");
+      const goal = block.goal.trim();
+      const line = [head, goal].filter(Boolean).join(" — ");
+      if (!line) return "";
+      return `${block.done ? "[x] " : ""}${line}`;
+    })
+    .filter(Boolean)
+    .join("\n")
+    .slice(0, 8000);
+}
+
+export function noteMatches(note: Pick<StudyNote, "title" | "body">, subjectName: string, query: string) {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  return subjectName.toLowerCase().includes(needle)
+    || note.title.toLowerCase().includes(needle)
+    || note.body.toLowerCase().includes(needle);
+}
+
+export function noteExportName(title: string) {
+  const slug = title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
+  return `${slug || "note"}.txt`;
+}
+
+export function noteExportText(note: Pick<StudyNote, "title" | "body">, subjectName: string) {
+  const title = note.title.trim() || "Untitled note";
+  const lines = [title];
+  if (subjectName.trim()) lines.push(`Subject: ${subjectName.trim()}`);
+  lines.push("", note.body.replace(/\r\n/g, "\n"));
+  return lines.join("\n");
+}
+
+export function toggleWrap(value: string, start: number, end: number, marker: "*" | "**"): TextEdit {
+  const from = clamp(start, 0, value.length);
+  const to = clamp(end, from, value.length);
+  if (wrappedBy(value, from, to, marker)) {
+    const next = value.slice(0, from - marker.length) + value.slice(from, to) + value.slice(to + marker.length);
+    return clipEdit(next, from - marker.length, to - marker.length);
+  }
+  const selected = value.slice(from, to);
+  if (selected.startsWith(marker) && selected.endsWith(marker) && selected.length >= marker.length * 2) {
+    const inner = selected.slice(marker.length, selected.length - marker.length);
+    const next = value.slice(0, from) + inner + value.slice(to);
+    return clipEdit(next, from, from + inner.length);
+  }
+  const next = value.slice(0, from) + marker + selected + marker + value.slice(to);
+  return clipEdit(next, from + marker.length, to + marker.length);
+}
+
+export function toggleBullets(value: string, start: number, end: number): TextEdit {
+  const from = clamp(start, 0, value.length);
+  const to = clamp(end, from, value.length);
+  const lineStart = value.lastIndexOf("\n", Math.max(0, from - 1)) + 1;
+  let lineEnd = value.indexOf("\n", to);
+  if (lineEnd === -1) lineEnd = value.length;
+  if (to > from && value[to - 1] === "\n") lineEnd = to - 1;
+  const lines = value.slice(lineStart, lineEnd).split("\n");
+  const content = lines.filter((line) => line.trim() !== "");
+  const bulleted = content.length > 0 && content.every((line) => /^\s*[-*]\s/.test(line));
+  const nextLines = lines.map((line) => {
+    if (line.trim() === "") return line;
+    if (bulleted) return line.replace(/^(\s*)[-*]\s+/, "$1");
+    if (/^\s*[-*]\s/.test(line)) return line;
+    return line.replace(/^(\s*)/, "$1- ");
+  });
+  const block = nextLines.join("\n");
+  const next = value.slice(0, lineStart) + block + value.slice(lineEnd);
+  return clipEdit(next, lineStart, lineStart + block.length);
+}
+
+export function continueBullet(value: string, start: number, end: number): TextEdit | null {
+  if (start !== end) return null;
+  const caret = clamp(start, 0, value.length);
+  const lineStart = value.lastIndexOf("\n", Math.max(0, caret - 1)) + 1;
+  const line = value.slice(lineStart, caret);
+  const match = /^(\s*)([-*])\s(.*)$/.exec(line);
+  if (!match) return null;
+  if (match[3].trim() === "") {
+    const next = value.slice(0, lineStart) + value.slice(caret);
+    return clipEdit(next, lineStart, lineStart);
+  }
+  const insert = `\n${match[1]}${match[2]} `;
+  const next = value.slice(0, caret) + insert + value.slice(caret);
+  const nextCaret = caret + insert.length;
+  return clipEdit(next, nextCaret, nextCaret);
+}
+
+export function focusMinutesByDay(
+  sessions: { phase: string; elapsedSeconds: number; endedAt: string }[],
+  timeZone = "America/Toronto",
+) {
+  const seconds = new Map<string, number>();
+  for (const session of sessions) {
+    if (session.phase !== "focus" || !Number.isFinite(session.elapsedSeconds) || session.elapsedSeconds <= 0) continue;
+    const day = localDateKey(session.endedAt, timeZone);
+    seconds.set(day, (seconds.get(day) ?? 0) + session.elapsedSeconds);
+  }
+  const minutes: Record<string, number> = {};
+  for (const [day, total] of seconds) minutes[day] = Math.round(total / 60);
+  return minutes;
+}
+
+export function formatStudySpan(minutes: number) {
+  const safe = Math.max(0, Math.round(minutes));
+  const hours = Math.floor(safe / 60);
+  const rest = safe % 60;
+  if (hours <= 0) return `${rest} min`;
+  if (rest === 0) return hours === 1 ? "1 hour" : `${hours} hours`;
+  return `${hours} h ${rest} min`;
+}
+
+export function reflectionStudyLabel(day: string, today: string, minutes: number) {
+  const when = day === today ? "Today" : formatDayLabel(day);
+  return `${when} · ${formatStudySpan(minutes)} studied`;
+}
+
+function formatDayLabel(day: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!match) return day;
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  return new Intl.DateTimeFormat("en-CA", { month: "short", day: "numeric", timeZone: "UTC" }).format(date);
+}
+
+function wrappedBy(value: string, start: number, end: number, marker: string) {
+  if (value.slice(start - marker.length, start) !== marker) return false;
+  if (value.slice(end, end + marker.length) !== marker) return false;
+  if (marker === "*" && (value[start - 2] === "*" || value[end + marker.length] === "*")) return false;
+  return true;
+}
+
+function clipEdit(value: string, selectionStart: number, selectionEnd: number): TextEdit {
+  const next = value.slice(0, 8000);
+  return {
+    value: next,
+    selectionStart: clamp(selectionStart, 0, next.length),
+    selectionEnd: clamp(selectionEnd, 0, next.length),
+  };
+}
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value));
 }
 
 export function resolveNotebook(userId: string | null) {

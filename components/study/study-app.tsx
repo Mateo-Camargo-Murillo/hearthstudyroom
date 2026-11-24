@@ -70,7 +70,8 @@ import {
 import { DEFAULT_PREFERENCES, type Entitlement, type Preferences, type StudySession, type Task, type Viewer } from "@/lib/types";
 import { RoomScene } from "@/components/study/room-scene";
 import { StudyNotebook } from "@/components/study/study-notebook";
-import { formatTaskDue, groupDeskTasks, notesKey, parseNotebook, resolveNotebook, saveNotebook, type NotebookData } from "@/lib/notebook";
+import { emptyNotebook, focusMinutesByDay, formatTaskDue, groupDeskTasks, notesKey, parseNotebook, resolveNotebook, saveNotebook, torontoToday, type NotebookData } from "@/lib/notebook";
+import { localDateKey } from "@/lib/stats";
 import type { RoomPlateMap } from "@/lib/bedroom-plates";
 import { atmosphereFor, type SkyWeather, type TimeOfDay } from "@/lib/atmosphere";
 
@@ -120,6 +121,9 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
   const [panel, setPanel] = useState<"timer" | "sounds" | "tasks" | "rooms" | "music" | "settings" | null>(null);
   const [notebookOpen, setNotebookOpen] = useState(false);
   const [notebook, setNotebook] = useState<NotebookData | null>(null);
+  const [accountMinutes, setAccountMinutes] = useState<Record<string, number>>({});
+  const [statsAsOf, setStatsAsOf] = useState(0);
+  const [visitSessions, setVisitSessions] = useState<StudySession[]>([]);
   const [upgrade, setUpgrade] = useState<string | null>(null);
   const [intervalChoice, setIntervalChoice] = useState<"month" | "year">("year");
   const [now, setNow] = useState(() => Date.now());
@@ -243,7 +247,10 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
       result.next.endsAt = null;
     }
     setTimer(result.next);
-    void persistFinished(meRef.current?.user ?? null, result.finished, prefsRef.current.lastRoom, phaseDurationMs({ ...current, phase: result.finished.phase }), setGuestSessions);
+    void persistFinished(meRef.current?.user ?? null, result.finished, prefsRef.current.lastRoom, phaseDurationMs({ ...current, phase: result.finished.phase }), setGuestSessions, (session) => {
+      if (!meRef.current?.user) return;
+      setVisitSessions((currentSessions) => [...currentSessions, session].slice(-40));
+    });
     void notify(result.finished.phase, prefsRef.current.notificationsEnabled);
     getSoundEngine().chime();
   }, [now, ready]);
@@ -417,6 +424,54 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
   const progress = timer.mode === "stopwatch"
     ? (readElapsed(timer, now) % (25 * 60 * 1000)) / (25 * 60 * 1000)
     : 1 - readRemaining(timer, now) / Math.max(1, phaseDurationMs(timer));
+  useEffect(() => {
+    if (!ready || !user) return;
+    let cancelled = false;
+    const started = Date.now();
+    void (async () => {
+      try {
+        const response = await fetch("/api/stats?timeZone=America%2FToronto");
+        if (!response.ok || cancelled) return;
+        const data = (await response.json()) as {
+          stats?: {
+            todayMinutes?: number;
+            weekDays?: { date: string; minutes: number }[];
+            heatmap?: { date: string; minutes: number }[];
+          };
+        };
+        const map: Record<string, number> = {};
+        for (const day of data.stats?.heatmap ?? []) map[day.date] = day.minutes;
+        for (const day of data.stats?.weekDays ?? []) map[day.date] = day.minutes;
+        if (typeof data.stats?.todayMinutes === "number") map[torontoToday()] = data.stats.todayMinutes;
+        if (!cancelled) {
+          setAccountMinutes(map);
+          setStatsAsOf(started);
+        }
+      } catch {
+        // Reflections still count sessions recorded on this visit.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, user]);
+
+  const studyMinutes = useMemo(() => {
+    const today = torontoToday();
+    const liveMs = timer.mode === "stopwatch" || timer.phase === "focus" ? Math.max(0, readElapsed(timer, now)) : 0;
+    const map = user ? { ...accountMinutes } : focusMinutesByDay(guestSessions);
+    if (user) {
+      for (const session of visitSessions) {
+        if (session.phase !== "focus" || session.elapsedSeconds <= 0) continue;
+        if (new Date(session.endedAt).getTime() < statsAsOf) continue;
+        const day = localDateKey(session.endedAt, "America/Toronto");
+        map[day] = (map[day] ?? 0) + Math.round(session.elapsedSeconds / 60);
+      }
+    }
+    if (liveMs >= 30_000) map[today] = (map[today] ?? 0) + Math.round(liveMs / 60_000);
+    return map;
+  }, [user, accountMinutes, guestSessions, visitSessions, statsAsOf, timer, now]);
+
   const todayMinutes = useMemo(() => {
     const start = new Date();
     start.setHours(0, 0, 0, 0);
@@ -505,6 +560,7 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
       setGuestSessions((sessions) => [...sessions, session].slice(-400));
       return;
     }
+    setVisitSessions((current) => [...current, session].slice(-40));
     await fetch("/api/sessions", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -773,7 +829,8 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
       {showDesk && notebookOpen && (
         <StudyNotebook
           tasks={tasks}
-          notebook={notebook ?? { subjects: [], notes: [], plan: "", reflections: [] }}
+          notebook={notebook ?? emptyNotebook()}
+          studyMinutes={studyMinutes}
           onChange={setNotebook}
           onClose={() => setNotebookOpen(false)}
         />
@@ -1579,6 +1636,7 @@ function persistFinished(
   roomId: string,
   plannedMs: number,
   setSessions: (update: (sessions: StudySession[]) => StudySession[]) => void,
+  onRecorded?: (session: StudySession) => void,
 ) {
   const session: StudySession = {
     id: crypto.randomUUID(),
@@ -1590,6 +1648,7 @@ function persistFinished(
     endedAt: new Date(finished.endedAt).toISOString(),
     completed: finished.completed,
   };
+  onRecorded?.(session);
   if (!user) {
     setSessions((sessions) => [...sessions, session].slice(-400));
     return;
