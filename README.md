@@ -48,7 +48,7 @@ Free:
 
 Premium, after a confirmed subscription:
 
-- Snowy Cabin, Japanese Garden, Paris Apartment, Forest Cottage, Autumn Library, Ocean View, Midnight Observatory, and Hogwarts
+- Snowy Cabin, Japanese Garden, Paris Apartment, Forest Cottage, Autumn Library, Ocean View, and Midnight Observatory
 - Favourites
 - Mixer: heavy rain, thunderstorm, fireplace, ocean, forest birds, wind, keyboard, white noise, and brown noise, each with its own slider (up to six at once)
 - Custom durations, saved presets, long-break frequency, and a weekly routine

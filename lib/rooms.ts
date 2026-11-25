@@ -19,6 +19,7 @@ const LEGACY_ROOMS: Record<string, string> = {
   "cozy-bedroom": "rainy-bedroom",
   "dark-academia": "midnight-library",
   "autumn-coffee": "autumn-library",
+  hogwarts: "rainy-bedroom",
 };
 
 export const ROOMS: Room[] = [
@@ -124,16 +125,6 @@ export const ROOMS: Room[] = [
     image: "/rooms/midnight-observatory.jpg",
     window: { top: "0%", left: "30%", width: "46%", height: "52%" },
     lamp: { left: "8%", top: "62%" },
-  },
-  {
-    id: "hogwarts",
-    name: "Hogwarts",
-    description: "An open notebook on a picnic table, facing the castle.",
-    premium: true,
-    weather: "stars",
-    image: "/rooms/hogwarts-study.jpg",
-    window: { top: "0%", left: "18%", width: "70%", height: "62%" },
-    lamp: { left: "50%", top: "80%" },
   },
 ];
 

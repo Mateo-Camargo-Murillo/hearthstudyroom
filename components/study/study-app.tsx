@@ -939,8 +939,6 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
                   <div className="space-y-1">
                     {atmosphereFor(room.id).precip === "sea" ? (
                       <p className="text-xs text-[#f6efe4]/70" data-sea-weather="still">This room has no rain. The waves and clouds move on their own.</p>
-                    ) : atmosphereFor(room.id).precip === "still" ? (
-                      <p className="text-xs text-[#f6efe4]/70" data-still-weather="view">This room has no rain. The lake and clouds move on their own.</p>
                     ) : (
                     <>
                     <p id="weather-label" className="text-xs text-[#f6efe4]/70">Weather</p>

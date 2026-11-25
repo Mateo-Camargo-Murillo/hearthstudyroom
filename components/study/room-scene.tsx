@@ -53,7 +53,6 @@ export function RoomScene({
           priority={priority && plate.time === shown}
           quality={80}
           sizes="100vw"
-          unoptimized={room.id === "hogwarts"}
           className={`object-cover object-[center_60%] ${fade ? "transition-opacity duration-700 ease-in-out" : ""} ${plate.time === shown ? "opacity-100" : "opacity-0"}`}
         />
       ))}

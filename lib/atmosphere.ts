@@ -9,7 +9,7 @@ export type Opening =
 export type RoomAtmosphere = {
   native: TimeOfDay;
   /** What Clear / Light / Heavy actually draw outside this room. Sea has no rain control. */
-  precip: "rain" | "snow" | "cloud" | "sea" | "still";
+  precip: "rain" | "snow" | "cloud" | "sea";
   labels: readonly [string, string, string];
   openings: Opening[];
   /** How strongly rain should read on this glass. Bright or narrow windows need more. */
@@ -150,15 +150,6 @@ export const ATMOSPHERE: Record<string, RoomAtmosphere> = {
     steam: [{ x: 196, y: 608 }],
     drift: "none",
   },
-  "hogwarts": {
-    native: "night",
-    precip: "still",
-    labels: ["Clear", "Clear", "Clear"],
-    openings: [{ shape: "rect", x0: 700, y0: 16, x1: 1268, y1: 430 }],
-    gain: 1,
-    steam: [],
-    drift: "none",
-  },
 };
 
 export function atmosphereFor(roomId: string) {
@@ -170,6 +161,5 @@ export function lightFor(roomId: string, time: TimeOfDay | null) {
   const active = time ?? spec.native;
   // The cottage night painting is still a dusk forest. Grade only the view through the window.
   const exteriorShade = roomId === "forest-cottage" && active === "night" ? 0.32 : null;
-  const lamp = roomId === "hogwarts" ? 0 : 1;
-  return { active, lamp, shadow: 1, tint: null as string | null, veil: null as string | null, exteriorShade };
+  return { active, lamp: 1, shadow: 1, tint: null as string | null, veil: null as string | null, exteriorShade };
 }
