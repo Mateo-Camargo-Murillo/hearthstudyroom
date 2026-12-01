@@ -144,7 +144,7 @@ export const ATMOSPHERE: Record<string, RoomAtmosphere> = {
   "midnight-observatory": {
     native: "night",
     precip: "cloud",
-    openings: [{ shape: "ellipse", cx: 858, cy: 176, rx: 286, ry: 162 }],
+    openings: [{ shape: "ellipse", cx: 854, cy: 176, rx: 276, ry: 156 }],
     labels: ["Clear", "Cloudy", "Cloudy"],
     gain: 1,
     steam: [{ x: 196, y: 608 }],

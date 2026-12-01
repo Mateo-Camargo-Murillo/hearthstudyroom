@@ -48,12 +48,18 @@ void main() {
   bool sea = waterAmp >= skyAmp;
   vec2 offset = vec2(0.0);
   if (sea) {
-    float amp = waterAmp * 7.4;
-    offset.x = (sin(y * 0.078 - uTime * 0.96) * 1.02
-      + sin(y * 0.196 + uTime * 0.67) * 0.46
-      + sin(x * 0.013 + uTime * 0.22) * 0.16) * amp;
-    offset.y = sin(x * 0.016 + y * 0.046 - uTime * 0.82) * amp * 0.36
-      + sin(y * 0.105 - uTime * 0.48) * amp * 0.1;
+    float amp = waterAmp * 14.5;
+    float swell = sin(x * 0.01 + uTime * 0.5) * 0.55
+      + sin(x * 0.022 - uTime * 0.34 + y * 0.004) * 0.32
+      + sin(x * 0.04 + uTime * 0.66) * 0.18;
+    offset.x = (sin(y * 0.06 - uTime * 0.86) * 0.88
+      + sin(y * 0.15 + uTime * 0.6) * 0.44
+      + sin(x * 0.015 + uTime * 0.24) * 0.2
+      + swell * 0.3) * amp;
+    offset.y = (swell * 1.05
+      + sin(x * 0.017 + y * 0.04 - uTime * 0.72) * 0.48
+      + sin(y * 0.095 - uTime * 0.5) * 0.2
+      + sin(x * 0.028 + uTime * 0.38) * 0.14) * amp;
   } else {
     float drift = (sin(uTime * 0.145) * 0.64 + sin(uTime * 0.037 + 1.35) * 0.36) * 42.0 * skyAmp;
     offset.x = drift;
@@ -67,9 +73,15 @@ void main() {
   if (source < 0.045) sampleUv = vUv;
   vec4 color = texture2D(uPlate, sampleUv);
   if (sea) {
-    float glint = sin(x * 0.18 + y * 0.39 - uTime * 1.2) * sin(y * 0.11 + uTime * 0.36);
+    float crest = sin(x * 0.018 + y * 0.048 - uTime * 0.8) * 0.72
+      + sin(x * 0.034 + uTime * 0.55 + y * 0.016) * 0.28;
+    float ridge = smoothstep(0.28, 0.9, crest);
+    float trough = smoothstep(0.05, -0.55, crest);
+    float glint = sin(x * 0.15 + y * 0.32 - uTime * 1.05) * sin(y * 0.1 + uTime * 0.33);
     float bright = max(color.r, max(color.g, color.b));
-    color.rgb *= 1.0 + glint * 0.04 * waterAmp * smoothstep(0.2, 0.88, bright);
+    color.rgb *= 1.0 + ridge * 0.13 * waterAmp + glint * 0.045 * waterAmp * smoothstep(0.18, 0.9, bright);
+    color.rgb += vec3(0.045, 0.06, 0.07) * ridge * waterAmp;
+    color.rgb *= 1.0 - trough * 0.07 * waterAmp;
   }
   gl_FragColor = vec4(color.rgb, cover);
 }
@@ -233,10 +245,10 @@ function buildGate(pixels: Uint8ClampedArray) {
       const offset = index * 4;
       const horizon = horizonAt(x);
       if (water[index]) {
-        const below = y - (horizon + 6);
-        const depth = Math.min(1, Math.max(0, below / 150));
-        const amp = Math.min(1, skyEase(depth) * Math.min(1, waterDist[index] / 10));
-        const cover = Math.min(1, waterDist[index] / 5) * Math.min(1, amp / 0.05);
+        const below = y - (horizon + 4);
+        const depth = Math.min(1, Math.max(0, below / 120));
+        const amp = Math.min(1, Math.max(0.22, skyEase(depth) * Math.min(1, waterDist[index] / 9)));
+        const cover = Math.min(1, waterDist[index] / 4.5) * Math.min(1, amp / 0.05);
         gate[offset] = Math.round(amp * 255);
         gate[offset + 2] = Math.round(cover * 255);
         gate[offset + 3] = 255;

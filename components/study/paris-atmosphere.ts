@@ -18,11 +18,11 @@ const PARIS_VIEWS: readonly (readonly [number, number, number, number])[] = [
 ];
 
 const PARIS_SKY: readonly (readonly [number, number, number, number])[] = [
-  [118, 0, 198, 260],
-  [200, 0, 388, 280],
-  [420, 30, 472, 210],
-  [562, 40, 694, 300],
-  [728, 90, 776, 260],
+  [118, 0, 198, 280],
+  [200, 0, 388, 300],
+  [420, 20, 472, 220],
+  [562, 20, 694, 300],
+  [728, 80, 776, 260],
 ];
 
 const PARIS_GLASS: readonly (readonly [number, number, number, number])[] = [
@@ -76,9 +76,13 @@ function inBox(boxes: readonly Box[], x: number, y: number) {
 }
 
 function isSky(red: number, green: number, blue: number) {
-  if (blue > red + 8 && blue > 150 && green > 120) return true;
   const lum = (red + green + blue) / 3;
-  return lum > 220 && Math.abs(red - blue) < 25 && blue > red - 5;
+  if (blue > red + 6 && blue > 120 && green > 100) return true;
+  if (lum > 200 && Math.abs(red - blue) < 35 && blue > red - 12) return true;
+  // Soft dusk and pink Paris skies still count as sky for the cloud cover.
+  if (lum > 140 && blue > 90 && green > 90 && Math.max(red, green, blue) - Math.min(red, green, blue) < 90) return true;
+  if (lum > 155 && red > 140 && blue > 120 && green > 110) return true;
+  return false;
 }
 
 /** Cream window frames. Distant chimneys are greyer and stay in the rain. */
@@ -141,9 +145,9 @@ function maskCanvas(alpha: Uint8Array, blur = 0) {
   return soft;
 }
 
-export async function buildParisMasks(): Promise<ParisMasks | null> {
+export async function buildParisMasks(plateSrc = "/rooms/paris-apartment-day.jpg"): Promise<ParisMasks | null> {
   const image = new Image();
-  image.src = "/rooms/paris-apartment-day.jpg";
+  image.src = plateSrc;
   try {
     await image.decode();
   } catch {
@@ -166,9 +170,12 @@ export async function buildParisMasks(): Promise<ParisMasks | null> {
       const green = pixels[offset + 1];
       const blue = pixels[offset + 2];
       const index = y * IMAGE_W + x;
-      if (inBox(PARIS_SKY, x, y) && isSky(red, green, blue)) sky[index] = 1;
+      if (inBox(PARIS_SKY, x, y) && (isSky(red, green, blue) || isPaleGlass(red, green, blue))) sky[index] = 1;
       if (isLamp(x, y, red, green, blue) || isFrameWood(red, green, blue) || isMullion(x, red, green, blue)) continue;
       if (!inBox(PARIS_VIEWS, x, y)) continue;
+      // Keep cream frames and balcony iron out of the rain.
+      if (red > 170 && green > 150 && blue > 130 && Math.abs(red - green) < 28) continue;
+      if (Math.max(red, green, blue) < 55 && y > 280) continue;
       outdoor[index] = 1;
       if (inBox(PARIS_GLASS, x, y) && (isSky(red, green, blue) || isPaleGlass(red, green, blue))) glass[index] = 1;
     }
@@ -425,7 +432,7 @@ function drawParisClouds(
       const scale = 1 + Math.sin(clock * 0.07 + layer.phase * 6) * 0.02;
       drawWrapped(ink, layer.image, shift, bob, scale);
     }
-  });
+  }, amount <= 0 ? 0.45 : 0);
 }
 
 function drawParisRain(

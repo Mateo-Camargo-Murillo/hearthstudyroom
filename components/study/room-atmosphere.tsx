@@ -146,7 +146,7 @@ export function ExteriorWeather({
 
     if (garden) exterior = buildGardenExterior();
     if (paris) {
-      void buildParisMasks().then((masks) => {
+      void buildParisMasks(plateSrc).then((masks) => {
         if (stopped || !masks) return;
         parisLife = createParisLife(masks);
         canvas.dataset.parisMasks = "1";
@@ -368,11 +368,19 @@ function coverOf(canvas: HTMLCanvasElement) {
 function keepOutdoor(roomId: string, red: number, green: number, blue: number) {
   if (roomId === "snowy-cabin") return true;
   if (roomId === "midnight-observatory") {
+    const lum = (red + green + blue) / 3;
     const max = Math.max(red, green, blue);
+    // Brass telescope and warm wood stay inside.
+    if (red > 42 && green > 26 && red > blue + 2 && max < 175 && lum < 150) return false;
+    // Night sky and nebula are cool/blue even when dark.
+    if (blue >= red + 3 && blue > 18) return true;
     if (max > 155 && (blue > 80 || green > 120)) return true;
-    if (blue > red + 4 && blue > 30) return true;
-    if (red > 42 && green > 26 && red > blue + 2 && max < 175) return false;
-    return true;
+    // Day and sunset clouds / pale sky.
+    if (lum > 120 && Math.max(red, green) + 8 >= blue) return true;
+    // Dark dome wood and navy paneling stay inside the room.
+    if (lum < 64 && blue <= red + 8) return false;
+    if (max < 48) return false;
+    return false;
   }
   if (red > 200 && green > 125 && blue < 105) return false;
   if (roomId === "autumn-library") {
@@ -424,6 +432,20 @@ function buildExteriorMask(image: HTMLImageElement, roomId: string, openings: Op
   context.putImageData(masked, 0, 0);
   if (roomId === "forest-cottage") fillForestGaps(context, source);
   erodeExterior(context);
+  // Soften the dome mask so clear-sky cover cannot fray the wood rim.
+  if (roomId === "midnight-observatory") {
+    erodeExterior(context);
+    const soft = document.createElement("canvas");
+    soft.width = IMAGE_W;
+    soft.height = IMAGE_H;
+    const ink = soft.getContext("2d");
+    if (ink) {
+      ink.filter = "blur(1.1px)";
+      ink.drawImage(canvas, 0, 0);
+      context.clearRect(0, 0, IMAGE_W, IMAGE_H);
+      context.drawImage(soft, 0, 0);
+    }
+  }
   return canvas;
 }
 
@@ -1657,6 +1679,10 @@ function paintDayDrift(
       const green = pixels[offset + 1];
       const blue = pixels[offset + 2];
       const lum = (red + green + blue) / 3;
+      // Keep the painted dome and frame out of the clear-sky cover.
+      if (lum < 70 || (lum < 110 && blue < 90 && red < 90)) continue;
+      const rim = Math.sqrt(nx * nx + ny * ny);
+      if (rim > 0.965) continue;
       const fit = applyCoef(coef, [1, nx, ny, nx * nx, ny * ny, nx * ny]);
       const pale = blue > red + 18;
       const warm = red + 4 >= blue && green + 2 >= blue && lum > 168 && blue > 100;
@@ -1664,10 +1690,13 @@ function paintDayDrift(
       const inCloud = body[index] === 1 && alpha > 0.04;
       // Leave a thin glint where it was painted instead of letting it slide across the sky.
       if (!inCloud && alpha > 0.35) continue;
+      // Only rebuild sky where painted clouds were lifted. Leave clear blue plate sky alone.
+      if (!inCloud && !warm) continue;
+      if (!inCloud && !body[index]) continue;
       coverData[offset] = fit[0];
       coverData[offset + 1] = fit[1];
       coverData[offset + 2] = fit[2];
-      coverData[offset + 3] = 255;
+      coverData[offset + 3] = Math.round((inCloud ? 1 : Math.min(1, alpha + 0.35)) * 255);
       if (!inCloud) continue;
       spriteData[offset] = red;
       spriteData[offset + 1] = green;
@@ -1784,6 +1813,9 @@ function paintSunsetDrift(
     for (let x = x0; x <= x1; x += 1) {
       const index = y * IMAGE_W + x;
       if (!sky[index]) continue;
+      const nx = (x - cx) / rx;
+      const ny = (y - cy) / ry;
+      if (nx * nx + ny * ny > 0.93) continue;
       const offset = index * 4;
       cover.data[offset] = Math.round(row[y * 3]);
       cover.data[offset + 1] = Math.round(row[y * 3 + 1]);
@@ -1805,11 +1837,16 @@ function paintSunsetDrift(
 }
 
 function drawPaintedDrift(pen: CanvasRenderingContext2D, drift: PaintedDrift, time: number, pace: number, sky: SkyWeather) {
-  pen.drawImage(drift.cover, 0, 0);
+  // Clear keeps the painted plate as-is so the dome rim stays clean.
   if (sky === "clear") return;
+  pen.save();
+  pen.filter = "blur(0.55px)";
+  pen.drawImage(drift.cover, 0, 0);
+  pen.filter = "none";
   const shift = pace > 0 ? ((time * 22 * pace) % IMAGE_W + IMAGE_W) % IMAGE_W : 0;
   pen.drawImage(drift.sprite, shift, 0);
   if (shift > 0) pen.drawImage(drift.sprite, shift - IMAGE_W, 0);
+  pen.restore();
 }
 
 function smoothColumn(values: Float32Array, radius: number) {
