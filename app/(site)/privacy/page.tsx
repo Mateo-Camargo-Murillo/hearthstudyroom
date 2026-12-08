@@ -68,8 +68,6 @@ export default function PrivacyPage() {
           Questions about privacy:{" "}
           <a className="underline" href="mailto:hearthstudyroom@gmail.com">hearthstudyroom@gmail.com</a>.
         </p>
-        <p>Operated by Mateo Camargo-Murillo, Canada.</p>
-
         <p className="pt-4 text-xs tracking-wide">Last updated: December 8, 2026</p>
       </div>
     </main>

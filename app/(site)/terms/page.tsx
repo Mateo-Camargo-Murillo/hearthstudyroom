@@ -74,10 +74,6 @@ export default function TermsPage() {
           These terms are governed by the laws of Ontario, Canada.
         </p>
 
-        <p>
-          Operated by Mateo Camargo-Murillo, Canada.
-        </p>
-
         <p className="pt-4 text-xs tracking-wide">Last updated: December 8, 2026</p>
       </div>
     </main>
