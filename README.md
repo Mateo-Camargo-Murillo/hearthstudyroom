@@ -94,7 +94,7 @@ Use card `4242 4242 4242 4242` in test mode. Hearth never stores card numbers. C
 
 One Stripe customer is created per account, with an idempotency key. The success page polls and may ask the server to re-read that customer’s subscriptions from Stripe. The redirect alone is not trusted. Renewals, failures, and cancellations are applied when the signed webhook arrives, including when the person is not on the site.
 
-Set `APP_URL` to the public origin so checkout and email links return to the right host.
+Set `APP_URL` to the public origin (for the published app, `https://hearth-38d4.apps.grok.bot`) so checkout return links, the billing portal return URL, and the sitemap use the right host. On Grok Build, put Stripe keys and `APP_URL` in the app’s Secrets settings — not in the repo.
 
 ## Deploy
 
