@@ -45,6 +45,6 @@ export const FAQS = [
   },
   {
     q: "Are the legal pages final?",
-    a: "The privacy policy and terms of service describe how Hearth works today. The subscription policy still needs a lawyer review for refunds and consumer rules before you treat it as final.",
+    a: "Yes. The privacy policy, terms of service, and subscription policy describe how Hearth works today.",
   },
 ];
