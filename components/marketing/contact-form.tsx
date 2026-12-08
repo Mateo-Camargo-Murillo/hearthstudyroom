@@ -29,7 +29,7 @@ export function ContactForm() {
       <div className="grid gap-1.5"><Label htmlFor="email">Email</Label><Input id="email" name="email" type="email" required className="h-10" /></div>
       <div className="grid gap-1.5"><Label htmlFor="message">Message</Label><Textarea id="message" name="message" required rows={6} /></div>
       <Button className="h-11" type="submit">Send</Button>
-      {sent && <p className="text-sm">Saved. If this is still a draft deployment, check the contact_messages table rather than an inbox.</p>}
+      {sent && <p className="text-sm">Message saved. We will reply at the email you entered.</p>}
     </form>
   );
 }

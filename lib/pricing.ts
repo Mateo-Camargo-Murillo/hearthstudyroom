@@ -45,6 +45,6 @@ export const FAQS = [
   },
   {
     q: "Are the legal pages final?",
-    a: "No. Privacy, terms, and the subscription policy are drafts for you to edit with a lawyer before launch. They are not a claim that compliance has been reviewed.",
+    a: "The privacy policy describes how Hearth works today. Terms and the subscription policy still need a lawyer review before you treat them as final.",
   },
 ];

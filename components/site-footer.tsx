@@ -6,7 +6,7 @@ export function SiteFooter() {
       <div className="mx-auto grid max-w-6xl gap-6 px-4 py-10 text-sm text-muted-foreground md:grid-cols-3">
         <div>
           <p className="font-heading text-xl text-foreground">Hearth</p>
-          <p className="mt-2 max-w-xs">A quiet room for deep work. The legal pages are drafts and need review before a public launch.</p>
+          <p className="mt-2 max-w-xs">A quiet room for deep work. Questions: <a className="underline" href="mailto:camrodcanadiancorp@gmail.com">camrodcanadiancorp@gmail.com</a>.</p>
         </div>
         <div className="flex flex-col gap-2">
           <Link href="/pricing">Pricing</Link>
