@@ -55,7 +55,7 @@ Premium, after a confirmed subscription:
 - Monthly hours, a heatmap, longest streak, average focus length, completed tasks, and personal goals
 - Lists, priorities, and due dates
 
-Prices, in CAD:
+Prices, in USD:
 
 - Monthly: $4.99
 - Yearly: $39.99
@@ -74,7 +74,7 @@ Switching an existing preview from the built-in database to Supabase starts a ne
 
 ## Stripe test mode
 
-1. Create a product with two recurring prices in CAD: $4.99 monthly and $39.99 yearly.
+1. Create a product with two recurring prices in USD: $4.99 monthly and $39.99 yearly.
 2. Set `STRIPE_SECRET_KEY`, `STRIPE_PRICE_MONTHLY`, and `STRIPE_PRICE_YEARLY`.
 3. Turn on the Customer Portal in the Stripe dashboard, with cancellation allowed at period end.
 4. Point a webhook at `/api/stripe/webhook` for:
@@ -108,7 +108,7 @@ Publishing from Cursor can attach the Postgres database declared in `cursor-app.
 
 These are not finished, and they are labeled as such in the product:
 
-- The privacy policy matches the current product. Terms and the subscription policy still need a lawyer before you treat them as final.
+- The privacy policy and terms of service match the current product. The subscription policy still needs a lawyer before you treat refunds and consumer rules as final.
 - The contact form stores a message in the database. It does not send email; replies go out from camrodcanadiancorp@gmail.com.
 - Environmental sounds are Mixkit field recordings, licensed for a commercial product. The file, creator, and license are in `public/sounds/CREDITS.md`. White noise and brown noise are still generated. Room art is original painted illustration in `public/rooms`. Replace a file with the same name if you commission different art. The paintings are the rooms; they are not CSS gradients.
 - Email verification and password reset in the built-in database show the code on screen, because there is no mail provider. Supabase sends the real email.

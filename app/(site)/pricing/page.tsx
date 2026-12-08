@@ -5,7 +5,7 @@ import { COMPARISON } from "@/lib/pricing";
 
 export const metadata: Metadata = {
   title: "Pricing",
-  description: "Hearth Premium is $4.99 CAD per month or $39.99 CAD per year. Cancel anytime. Access lasts until the end of the paid period.",
+  description: "Hearth Premium is $4.99 USD per month or $39.99 USD per year. Cancel anytime. Access lasts until the end of the paid period.",
 };
 
 export default async function PricingPage({ searchParams }: { searchParams: Promise<{ plan?: string; checkout?: string }> }) {
@@ -36,7 +36,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
         ))}
       </div>
       <p className="mt-6 text-sm text-muted-foreground">
-        Prices are in Canadian dollars and renew until you cancel. Manage or cancel a subscription from your <Link className="underline" href="/account">account</Link>. Card details stay with Stripe. Read the draft <Link className="underline" href="/subscription-policy">subscription policy</Link> before launching.
+        Prices are in United States dollars (USD) and renew until you cancel. Manage or cancel a subscription from your <Link className="underline" href="/account">account</Link>. Card details stay with Stripe. See the <Link className="underline" href="/subscription-policy">subscription and cancellation</Link> page for more detail.
       </p>
     </main>
   );

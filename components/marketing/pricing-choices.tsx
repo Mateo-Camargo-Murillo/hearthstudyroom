@@ -42,7 +42,7 @@ export function PricingChoices({ highlight }: { highlight?: string }) {
         <article key={key} className={`rounded-3xl border p-6 ${highlight === key ? "border-primary shadow-lg" : "border-border"}`}>
           <p className="text-sm tracking-[0.16em] text-muted-foreground uppercase">{key === "year" ? "Yearly" : "Monthly"}</p>
           <p className="mt-3 font-heading text-4xl">{PLANS[key].amount}</p>
-          <p className="text-muted-foreground">{PLANS[key].cadence}, CAD</p>
+          <p className="text-muted-foreground">{PLANS[key].cadence}, USD</p>
           <p className="mt-4 text-sm leading-6">{PLANS[key].detail}</p>
           <Button className="mt-6 h-11 w-full" disabled={pending != null} onClick={() => void subscribe(key)}>
             {pending === key ? "Opening Stripe…" : `Choose ${key === "year" ? "yearly" : "monthly"}`}

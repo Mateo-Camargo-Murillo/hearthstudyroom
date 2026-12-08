@@ -3,13 +3,13 @@ export const PLANS = {
     interval: "month" as const,
     amount: "$4.99",
     cadence: "per month",
-    detail: "Billed monthly in CAD. Cancel anytime. Access stays on until the paid month ends.",
+    detail: "Billed monthly in USD. Cancel anytime. Access stays on until the paid month ends.",
   },
   year: {
     interval: "year" as const,
     amount: "$39.99",
     cadence: "per year",
-    detail: "Billed once a year in CAD. That is about 33% less than twelve monthly payments. Cancel anytime.",
+    detail: "Billed once a year in USD. That is about 33% less than twelve monthly payments. Cancel anytime.",
   },
 };
 
@@ -45,6 +45,6 @@ export const FAQS = [
   },
   {
     q: "Are the legal pages final?",
-    a: "The privacy policy describes how Hearth works today. Terms and the subscription policy still need a lawyer review before you treat them as final.",
+    a: "The privacy policy and terms of service describe how Hearth works today. The subscription policy still needs a lawyer review for refunds and consumer rules before you treat it as final.",
   },
 ];
