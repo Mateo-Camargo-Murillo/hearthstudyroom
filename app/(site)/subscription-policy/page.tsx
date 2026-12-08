@@ -14,7 +14,7 @@ export default function SubscriptionPolicyPage() {
         <p>
           This page explains Premium pricing, payments, cancellation, and refunds.
           Questions:{" "}
-          <a className="underline" href="mailto:camrodcanadiancorp@gmail.com">camrodcanadiancorp@gmail.com</a>.
+          <a className="underline" href="mailto:hearthstudyroom@gmail.com">hearthstudyroom@gmail.com</a>.
         </p>
 
         <h2 className="pt-2 font-heading text-2xl text-foreground">Pricing</h2>

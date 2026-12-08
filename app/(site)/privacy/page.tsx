@@ -59,14 +59,14 @@ export default function PrivacyPage() {
         <p>
           You can delete your account from the account page. That asks Stripe to cancel any open Premium subscription, removes the Stripe customer record we hold, and deletes your Hearth account and related study data.
           If you cannot finish that from the account page, email{" "}
-          <a className="underline" href="mailto:camrodcanadiancorp@gmail.com">camrodcanadiancorp@gmail.com</a>
+          <a className="underline" href="mailto:hearthstudyroom@gmail.com">hearthstudyroom@gmail.com</a>
           {" "}and ask us to delete the account.
         </p>
 
         <h2 className="pt-2 font-heading text-2xl text-foreground">Contact</h2>
         <p>
           Questions about privacy:{" "}
-          <a className="underline" href="mailto:camrodcanadiancorp@gmail.com">camrodcanadiancorp@gmail.com</a>.
+          <a className="underline" href="mailto:hearthstudyroom@gmail.com">hearthstudyroom@gmail.com</a>.
         </p>
         <p>Operated by Mateo Camargo-Murillo, Canada.</p>
 

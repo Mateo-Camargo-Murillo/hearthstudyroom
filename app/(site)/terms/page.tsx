@@ -14,7 +14,7 @@ export default function TermsPage() {
         <p>
           These terms explain how you may use Hearth. By using the site you agree to them.
           Questions:{" "}
-          <a className="underline" href="mailto:camrodcanadiancorp@gmail.com">camrodcanadiancorp@gmail.com</a>.
+          <a className="underline" href="mailto:hearthstudyroom@gmail.com">hearthstudyroom@gmail.com</a>.
         </p>
 
         <h2 className="pt-2 font-heading text-2xl text-foreground">What Hearth is</h2>

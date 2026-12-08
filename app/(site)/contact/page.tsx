@@ -13,7 +13,7 @@ export default function ContactPage() {
       <p className="mt-3 text-sm leading-7 text-muted-foreground">
         Send a note about the product, billing, or an account deletion you could not finish from the account page.
         You can also email{" "}
-        <a className="underline" href="mailto:camrodcanadiancorp@gmail.com">camrodcanadiancorp@gmail.com</a>.
+        <a className="underline" href="mailto:hearthstudyroom@gmail.com">hearthstudyroom@gmail.com</a>.
       </p>
       <ContactForm />
     </main>
