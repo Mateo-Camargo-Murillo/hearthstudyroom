@@ -43,7 +43,7 @@ import { ambienceBed, layersFor } from "@/lib/ambience";
 import { getSoundEngine } from "@/lib/audio/engine";
 import { isMusicId, MUSIC_PIECES, type MusicId } from "@/lib/music";
 import { loadGuest, loadTimerSnapshot, saveGuest, saveTimerSnapshot, type GuestState } from "@/lib/guest-store";
-import { timerConfigFor } from "@/lib/preferences";
+import { sanitizePreferences, timerConfigFor } from "@/lib/preferences";
 import { PLANS } from "@/lib/pricing";
 import { getRoom, resolveRoomId, ROOMS, type Room } from "@/lib/rooms";
 import { getSound, SOUNDS, type SoundId } from "@/lib/sounds";
@@ -137,8 +137,7 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
   prefsRef.current = prefs;
   meRef.current = me;
   const user = me?.user ?? null;
-  // Open every room, sound, and timer control so the full house can be looked through.
-  const premium = true;
+  const premium = Boolean(me?.entitlement.premium);
   const room = getRoom(prefs.lastRoom) ?? ROOMS[0];
 
   const load = useCallback(async () => {
@@ -171,16 +170,18 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
         }
         sessions = [];
       }
-      setPrefs(withResolvedRooms(preferences));
+      const access = Boolean(next.entitlement.premium);
+      const gated = next.user ? preferences : sanitizePreferences(preferences, access).preferences;
+      setPrefs(withResolvedRooms(gated));
       setTasks(nextTasks);
       setNotebook(resolveNotebook(next.user?.id ?? null));
       setGuestSessions(sessions);
-      const config = timerConfigFor(preferences, true);
+      const config = timerConfigFor(gated, access);
       const stored = loadTimerSnapshot<Partial<TimerSnapshot>>();
       const base = normalizeTimer(stored, config);
       const reconciled = reconcile(base, Date.now());
       setTimer(reconciled.state);
-      if (reconciled.finished) await recordSession(next.user, reconciled.finished, preferences.lastRoom);
+      if (reconciled.finished) await recordSession(next.user, reconciled.finished, gated.lastRoom);
       setReady(true);
     } catch {
       setError("The room could not be opened. Check the connection and try again.");

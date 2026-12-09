@@ -49,13 +49,13 @@ export function DashboardView() {
         setGoals(goals);
         setRoutine(guest.preferences.routine);
         setData({
-          premium: true,
+          premium: Boolean(me.entitlement?.premium),
           stats: computeStats({
             sessions: guest.sessions,
             tasks: guest.tasks,
             goals,
             timeZone,
-            includeAdvanced: true,
+            includeAdvanced: Boolean(me.entitlement?.premium),
           }),
         });
         setState("ready");

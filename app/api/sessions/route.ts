@@ -1,5 +1,6 @@
+import { currentEntitlement } from "@/lib/auth";
 import { addSession, countSessionsSince } from "@/lib/data";
-import { getRoom } from "@/lib/rooms";
+import { getRoom, isFreeRoom } from "@/lib/rooms";
 import { asRecord, bad, guard, json, readJson } from "@/lib/http";
 import type { Phase } from "@/lib/types";
 
@@ -9,7 +10,9 @@ export async function POST(request: Request) {
   const body = asRecord(await readJson(request));
   if (!body) return bad("invalid", "The session could not be read.", 400);
   const phase: Phase = body.phase === "short_break" || body.phase === "long_break" ? body.phase : "focus";
-  const roomId = typeof body.roomId === "string" && getRoom(body.roomId) ? getRoom(body.roomId)!.id : "rainy-bedroom";
+  const entitlement = await currentEntitlement(guarded.viewer.id);
+  const requested = typeof body.roomId === "string" && getRoom(body.roomId) ? getRoom(body.roomId)!.id : "rainy-bedroom";
+  const roomId = entitlement.premium || isFreeRoom(requested) ? requested : "rainy-bedroom";
   const plannedSeconds = numberIn(body.plannedSeconds, 1, 180 * 60);
   const elapsedSeconds = numberIn(body.elapsedSeconds, 0, 8 * 60 * 60);
   const startedAt = dateIso(body.startedAt);

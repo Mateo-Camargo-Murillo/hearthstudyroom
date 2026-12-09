@@ -6,8 +6,9 @@ import { bad, guard, json, readJson } from "@/lib/http";
 export async function GET(request: Request) {
   const guarded = await guard(request);
   if ("error" in guarded && guarded.error) return guarded.error;
-  const preferences = await getPreferences(guarded.viewer.id);
+  const stored = await getPreferences(guarded.viewer.id);
   const entitlement = await currentEntitlement(guarded.viewer.id);
+  const { preferences } = sanitizePreferences(stored, entitlement.premium);
   return json({ preferences, entitlement });
 }
 
