@@ -226,7 +226,15 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 250);
-    const bump = () => setNow(Date.now());
+    const bump = () => {
+      setNow(Date.now());
+      // Browsers suspend AudioContext while the tab is hidden; resume and
+      // restart looping buffers when the user comes back.
+      if (document.visibilityState !== "visible") return;
+      void getSoundEngine().resume().then(() => {
+        if (ambienceEnabledRef.current && getSoundEngine().contextState() === "running") startAmbience();
+      });
+    };
     document.addEventListener("visibilitychange", bump);
     window.addEventListener("focus", bump);
     return () => {

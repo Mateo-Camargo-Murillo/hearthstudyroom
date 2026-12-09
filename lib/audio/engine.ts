@@ -1,4 +1,5 @@
 import { ambienceBed } from "@/lib/audio/ambience";
+import { makeSeamlessLoop } from "@/lib/audio/loop-buffer";
 import { startPiece } from "@/lib/audio/music";
 import { fieldRecording, RECORDING_GAIN, soundUrl } from "@/lib/audio/recordings";
 import type { MusicId } from "@/lib/music";
@@ -20,15 +21,166 @@ export function mixTrim(levels: number[]) {
   return levels.map((level) => Math.min(1, Math.max(0, level) * scale));
 }
 
+/**
+ * Field recording played through a looping AudioBufferSourceNode.
+ * The buffer is pre-crossfaded so BufferSource.loop has no audible join.
+ * HTMLAudioElement handoffs were dropping silent after a few cycles when
+ * AAC duration/ended events misbehaved or the tab was backgrounded.
+ */
+class AmbienceClip {
+  private gain: GainNode;
+  private source: AudioBufferSourceNode | null = null;
+  private loopBuffer: AudioBuffer | null = null;
+  private load: Promise<void> | null = null;
+  private level = 0;
+  private wanted = true;
+  private offset = 0;
+  private startedAt = 0;
+  private introduced = false;
+
+  constructor(
+    private context: AudioContext,
+    private url: string,
+    private fadeSeconds: number,
+    private buffers: Map<string, AudioBuffer>,
+    private onFailed: () => void,
+  ) {
+    this.gain = context.createGain();
+    this.gain.gain.value = 0;
+    this.gain.connect(context.destination);
+  }
+
+  start() {
+    this.wanted = true;
+    if (!this.load) this.load = this.decodeAndStart().finally(() => {
+      this.load = null;
+    });
+    return this.load;
+  }
+
+  private async decodeAndStart() {
+    try {
+      let raw = this.buffers.get(this.url);
+      if (!raw) {
+        const response = await fetch(this.url);
+        if (!response.ok) throw new Error(`Failed to load ${this.url}`);
+        const bytes = await response.arrayBuffer();
+        raw = await this.context.decodeAudioData(bytes.slice(0));
+        this.buffers.set(this.url, raw);
+      }
+      if (!this.wanted) return;
+      this.loopBuffer = makeSeamlessLoop(raw, this.fadeSeconds, this.context);
+      this.startSource(this.offset);
+      this.applyLevel(true);
+    } catch {
+      if (this.wanted) this.onFailed();
+    }
+  }
+
+  private startSource(offsetSeconds: number) {
+    if (!this.loopBuffer) return;
+    this.stopSource(false);
+    const source = this.context.createBufferSource();
+    source.buffer = this.loopBuffer;
+    source.loop = true;
+    source.loopStart = 0;
+    source.loopEnd = this.loopBuffer.duration;
+    source.connect(this.gain);
+    const duration = this.loopBuffer.duration;
+    const safeOffset = ((offsetSeconds % duration) + duration) % duration;
+    source.start(0, safeOffset);
+    this.source = source;
+    this.startedAt = this.context.currentTime - safeOffset;
+    this.offset = safeOffset;
+  }
+
+  setLevel(level: number) {
+    this.level = Math.max(0, Math.min(1, level));
+    this.applyLevel(!this.introduced);
+  }
+
+  private applyLevel(softIn: boolean) {
+    const now = this.context.currentTime;
+    this.gain.gain.cancelScheduledValues(now);
+    if (softIn) {
+      this.introduced = true;
+      this.gain.gain.setValueAtTime(Math.max(this.gain.gain.value, 0.0001), now);
+      this.gain.gain.setTargetAtTime(Math.max(this.level, 0.0001), now, 0.18);
+      return;
+    }
+    this.gain.gain.setTargetAtTime(Math.max(this.level, 0.0001), now, 0.05);
+  }
+
+  bookmark() {
+    if (!this.loopBuffer || !this.source) return;
+    const elapsed = this.context.currentTime - this.startedAt;
+    const duration = this.loopBuffer.duration;
+    this.offset = ((elapsed % duration) + duration) % duration;
+  }
+
+  /** Restart the buffer source after the browser suspends or stalls playback. */
+  revive(force = false) {
+    if (!this.wanted || !this.loopBuffer) return;
+    if (!force && this.source) return;
+    this.bookmark();
+    this.startSource(this.offset);
+    this.applyLevel(false);
+  }
+
+  stop() {
+    this.wanted = false;
+    this.bookmark();
+    const now = this.context.currentTime;
+    this.gain.gain.cancelScheduledValues(now);
+    this.gain.gain.setValueAtTime(Math.max(this.gain.gain.value, 0.0001), now);
+    this.gain.gain.setTargetAtTime(0.0001, now, 0.08);
+    const source = this.source;
+    this.source = null;
+    window.setTimeout(() => {
+      try {
+        source?.stop();
+      } catch {
+        /* already stopped */
+      }
+      try {
+        this.gain.disconnect();
+      } catch {
+        /* already disconnected */
+      }
+    }, 500);
+  }
+
+  private stopSource(disconnectGain: boolean) {
+    try {
+      this.source?.stop();
+    } catch {
+      /* already stopped */
+    }
+    this.source = null;
+    if (disconnectGain) {
+      try {
+        this.gain.disconnect();
+      } catch {
+        /* already disconnected */
+      }
+    }
+  }
+}
+
 export class SoundEngine {
   private context: AudioContext | null = null;
   private clips = new Map<string, AmbienceClip>();
-  private noise = new Map<string, { stop: Stop; gain: GainNode }>();
+  private noise = new Map<string, { stop: Stop; gain: GainNode; revive: () => void }>();
   private wanted = new Map<SoundId, number>();
   private masterLevel = 0.7;
   private musicGain: GainNode | null = null;
   private musicId: MusicId | null = null;
   private musicStop: Stop | null = null;
+  private buffers = new Map<string, AudioBuffer>();
+  private watching = false;
+  private watchdog = 0;
+  private lastContextTime = 0;
+  private stallTicks = 0;
 
   contextState() {
     return this.context?.state ?? "none";
@@ -37,6 +189,7 @@ export class SoundEngine {
   async resume() {
     const context = this.ensure();
     if (context.state !== "running") await context.resume();
+    this.reviveAll(false);
   }
 
   setMaster(volume: number) {
@@ -65,7 +218,7 @@ export class SoundEngine {
       }
     }
 
-    for (const [id, volume] of next) {
+    for (const [id] of next) {
       if (id === "white-noise" || id === "brown-noise") {
         this.ensureNoise(id);
         continue;
@@ -74,13 +227,20 @@ export class SoundEngine {
       // A missing recording stays silent. Nothing synthetic is substituted.
       if (!recording) continue;
       if (this.clips.has(id)) continue;
-      const clip = new AmbienceClip(soundUrl(recording.file), recording.fadeSeconds, () => {
-        this.clips.delete(id);
-      });
+      const clip = new AmbienceClip(
+        this.ensure(),
+        soundUrl(recording.file),
+        recording.fadeSeconds,
+        this.buffers,
+        () => {
+          this.clips.delete(id);
+        },
+      );
       this.clips.set(id, clip);
-      clip.start();
+      void clip.start();
     }
     this.applyLevels();
+    this.armWatchdog();
   }
 
   stop() {
@@ -89,6 +249,7 @@ export class SoundEngine {
     this.clips.clear();
     for (const layer of this.noise.values()) layer.stop();
     this.noise.clear();
+    this.disarmWatchdog();
   }
 
   playMusic(id: MusicId, volume: number) {
@@ -157,11 +318,17 @@ export class SoundEngine {
     const gain = context.createGain();
     gain.gain.value = 0;
     gain.connect(context.destination);
-    const source = context.createBufferSource();
-    source.buffer = buffer;
-    source.loop = true;
-    source.connect(gain);
-    source.start();
+
+    let source: AudioBufferSourceNode | null = null;
+    const start = () => {
+      source = context.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      source.connect(gain);
+      source.start();
+    };
+    start();
+
     const stop = () => {
       const time = context.currentTime;
       gain.gain.cancelScheduledValues(time);
@@ -169,7 +336,7 @@ export class SoundEngine {
       gain.gain.setTargetAtTime(0.0001, time, 0.12);
       window.setTimeout(() => {
         try {
-          source.stop();
+          source?.stop();
         } catch {
           // Already stopped.
         }
@@ -180,13 +347,80 @@ export class SoundEngine {
         }
       }, 700);
     };
-    this.noise.set(id, { stop, gain });
+
+    this.noise.set(id, {
+      stop,
+      gain,
+      revive: () => {
+        try {
+          source?.stop();
+        } catch {
+          /* ignore */
+        }
+        start();
+      },
+    });
+  }
+
+  private reviveAll(force: boolean) {
+    for (const clip of this.clips.values()) clip.revive(force);
+    if (force) {
+      for (const layer of this.noise.values()) layer.revive();
+    }
+  }
+
+  private armWatchdog() {
+    this.watchLifecycle();
+    if (this.watchdog || typeof window === "undefined") return;
+    this.lastContextTime = this.context?.currentTime ?? 0;
+    this.stallTicks = 0;
+    this.watchdog = window.setInterval(() => {
+      if (this.wanted.size === 0 || !this.context) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (this.context.state !== "running") {
+        void this.context.resume().then(() => this.reviveAll(true));
+        return;
+      }
+      const now = this.context.currentTime;
+      if (Math.abs(now - this.lastContextTime) < 0.001) {
+        this.stallTicks += 1;
+        if (this.stallTicks >= 2) {
+          this.reviveAll(true);
+          this.stallTicks = 0;
+        }
+      } else {
+        this.stallTicks = 0;
+      }
+      this.lastContextTime = now;
+    }, 2500);
+  }
+
+  private disarmWatchdog() {
+    if (!this.watchdog) return;
+    window.clearInterval(this.watchdog);
+    this.watchdog = 0;
+  }
+
+  private watchLifecycle() {
+    if (this.watching || typeof document === "undefined") return;
+    this.watching = true;
+    const onVisible = () => {
+      void this.resume().then(() => this.reviveAll(true));
+    };
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") onVisible();
+    });
+    window.addEventListener("focus", onVisible);
+    this.context?.addEventListener("statechange", () => {
+      if (this.context?.state === "running") this.reviveAll(true);
+    });
   }
 
   private ensure() {
     if (!this.context) {
       const context = new AudioContext();
       this.context = context;
+      this.watchLifecycle();
     }
     return this.context;
   }
@@ -198,159 +432,6 @@ export class SoundEngine {
     gain.connect(context.destination);
     this.musicGain = gain;
     return gain;
-  }
-}
-
-class AmbienceClip {
-  private primary: HTMLAudioElement;
-  private secondary: HTMLAudioElement;
-  private usingPrimary = true;
-  private level = 0;
-  private handoff = false;
-  private stopped = false;
-  private introduced = false;
-  private timer = 0;
-
-  constructor(
-    url: string,
-    private fadeSeconds: number,
-    private onEnded: () => void,
-  ) {
-    this.primary = this.element(url);
-    this.secondary = this.element(url);
-  }
-
-  start() {
-    const audio = this.active;
-    audio.volume = 0;
-    void audio.play().catch(() => this.fail());
-    this.timer = window.setInterval(() => this.watch(), 200);
-  }
-
-  setLevel(level: number) {
-    this.level = level;
-    if (this.stopped || this.handoff) return;
-    if (!this.introduced) {
-      this.introduced = true;
-      this.fade(this.active, 0, level, 800);
-      return;
-    }
-    this.active.volume = level;
-  }
-
-  stop() {
-    if (this.stopped) return;
-    this.stopped = true;
-    window.clearInterval(this.timer);
-    const fromPrimary = this.primary.volume;
-    const fromSecondary = this.secondary.volume;
-    const started = performance.now();
-    const step = (now: number) => {
-      const t = Math.min(1, (now - started) / 500);
-      this.primary.volume = fromPrimary * (1 - t);
-      this.secondary.volume = fromSecondary * (1 - t);
-      if (t < 1) {
-        requestAnimationFrame(step);
-        return;
-      }
-      this.release(this.primary);
-      this.release(this.secondary);
-    };
-    requestAnimationFrame(step);
-  }
-
-  private get active() {
-    return this.usingPrimary ? this.primary : this.secondary;
-  }
-
-  private get idle() {
-    return this.usingPrimary ? this.secondary : this.primary;
-  }
-
-  private element(url: string) {
-    const audio = new Audio();
-    audio.preload = "auto";
-    audio.src = url;
-    audio.loop = false;
-    audio.volume = 0;
-    audio.addEventListener("error", () => {
-      if (!this.stopped) this.fail();
-    });
-    audio.addEventListener("ended", () => {
-      if (!this.stopped && audio === this.active && !this.handoff) this.beginHandoff();
-    });
-    return audio;
-  }
-
-  private watch() {
-    const audio = this.active;
-    if (this.stopped || this.handoff || !Number.isFinite(audio.duration) || audio.duration < 1) return;
-    if (audio.duration - audio.currentTime <= this.fadeSeconds) this.beginHandoff();
-  }
-
-  private beginHandoff() {
-    if (this.handoff || this.stopped) return;
-    this.handoff = true;
-    const outgoing = this.active;
-    const incoming = this.idle;
-    incoming.currentTime = 0;
-    incoming.volume = 0;
-    void incoming.play().then(() => {
-      if (this.stopped) return;
-      const from = outgoing.volume;
-      const started = performance.now();
-      const ms = Math.max(200, this.fadeSeconds * 1000);
-      const step = (now: number) => {
-        if (this.stopped) return;
-        const t = Math.min(1, (now - started) / ms);
-        outgoing.volume = from * (1 - t);
-        incoming.volume = this.level * t;
-        if (t < 1) {
-          requestAnimationFrame(step);
-          return;
-        }
-        outgoing.pause();
-        try {
-          outgoing.currentTime = 0;
-        } catch {
-          // The element can reject a seek before metadata arrives.
-        }
-        this.usingPrimary = incoming === this.primary;
-        this.handoff = false;
-        this.active.volume = this.level;
-      };
-      requestAnimationFrame(step);
-    }).catch(() => {
-      // Keep the take running if the overlap play is blocked. One element, looping.
-      outgoing.loop = true;
-      this.handoff = false;
-    });
-  }
-
-  private fade(audio: HTMLAudioElement, from: number, to: number, ms: number) {
-    const started = performance.now();
-    const step = (now: number) => {
-      if (this.stopped || this.handoff) return;
-      const t = Math.min(1, (now - started) / ms);
-      audio.volume = from + (to - from) * t;
-      if (t < 1) requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
-  }
-
-  private fail() {
-    if (this.stopped) return;
-    this.stopped = true;
-    window.clearInterval(this.timer);
-    this.release(this.primary);
-    this.release(this.secondary);
-    this.onEnded();
-  }
-
-  private release(audio: HTMLAudioElement) {
-    audio.pause();
-    audio.removeAttribute("src");
-    audio.load();
   }
 }
 
