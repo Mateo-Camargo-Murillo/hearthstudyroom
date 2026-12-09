@@ -299,16 +299,23 @@
   background-image: repeating-linear-gradient(transparent, transparent calc(1.75rem - 1px), rgb(127 147 178 / 32%) calc(1.75rem - 1px), rgb(127 147 178 / 32%) 1.75rem);
   background-attachment: local;
 }
+.notebook-book-compact {
+  grid-template-columns: 1fr;
+}
+.notebook-leaf-single {
+  display: flex;
+  box-shadow: inset -12px 0 18px rgb(62 36 16 / 12%), inset 12px 0 18px rgb(62 36 16 / 8%);
+}
 @media (min-width: 768px) {
-  .notebook-book { grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr); }
-  .notebook-leaf-right {
+  .notebook-book:not(.notebook-book-compact) { grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr); }
+  .notebook-book:not(.notebook-book-compact) .notebook-leaf-right {
     display: flex;
     background:
       linear-gradient(270deg, rgb(90 58 28 / 8%), transparent 18px),
       #f6ead6;
     box-shadow: inset 18px 0 22px rgb(62 36 16 / 18%);
   }
-  .notebook-spine {
+  .notebook-book:not(.notebook-book-compact) .notebook-spine {
     display: block;
     background: linear-gradient(90deg, #1a100b, #6a4630 42%, #2a1810 50%, #6a4630 58%, #1a100b);
     box-shadow: inset 0 0 8px rgb(0 0 0 / 55%);

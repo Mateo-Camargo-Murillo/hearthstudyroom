@@ -1175,7 +1175,7 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
                 <DockButton label="Tasks" short="Tasks" pressed={panel === "tasks"} onClick={() => openTool("tasks")}><ListTodo className="size-4" /></DockButton>
                 <DockButton label="Notebook" short="Notes" pressed={notebookOpen} onClick={openNotebook}><BookOpen className="size-4" /></DockButton>
                 <DockButton label="Study rooms" short="Rooms" pressed={panel === "rooms"} onClick={() => openTool("rooms")}><LayoutGrid className="size-4" /></DockButton>
-                <DockButton label="Study statistics" short="Stats" pressed={false} href="/dashboard"><BarChart3 className="size-4" /></DockButton>
+                <DockButton label="My Progress" short="My Progress" pressed={false} href="/dashboard"><BarChart3 className="size-4" /></DockButton>
                 <button type="button" className="grid h-12 w-8 shrink-0 place-items-center rounded-xl text-[#e7c27a] hover:bg-white/10" onClick={() => setMenu(false)} aria-label="Hide menu">
                   <ChevronDown className="size-4" />
                 </button>

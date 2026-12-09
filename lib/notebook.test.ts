@@ -125,4 +125,17 @@ describe("study time on a reflection", () => {
       "History · 40 min — Outline the chapter",
     );
   });
+
+  it("builds a Monday–Sunday week around a Toronto date", async () => {
+    const { weekDates } = await import("@/lib/notebook");
+    expect(weekDates("2026-12-08")).toEqual([
+      "2026-12-07",
+      "2026-12-08",
+      "2026-12-09",
+      "2026-12-10",
+      "2026-12-11",
+      "2026-12-12",
+      "2026-12-13",
+    ]);
+  });
 });

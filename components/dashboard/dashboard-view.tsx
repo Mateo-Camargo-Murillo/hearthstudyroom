@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { loadGuest, saveGuest } from "@/lib/guest-store";
+import { loadNotebook, type StudyReflection } from "@/lib/notebook";
 import { computeStats } from "@/lib/stats";
 import type { Goals, StudyRoutine } from "@/lib/types";
 
@@ -37,11 +38,13 @@ export function DashboardView() {
   const [data, setData] = useState<StatsResponse | null>(null);
   const [goals, setGoals] = useState<Goals>({ dailyMinutes: null, weeklyMinutes: null });
   const [routine, setRoutine] = useState<StudyRoutine | null>(null);
+  const [reflections, setReflections] = useState<StudyReflection[]>([]);
 
   useEffect(() => {
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     void (async () => {
-      const me = await fetch("/api/me").then((response) => response.json()) as { user: unknown; entitlement: { premium: boolean } };
+      const me = await fetch("/api/me").then((response) => response.json()) as { user: { id?: string } | null; entitlement: { premium: boolean } };
+      setReflections(loadNotebook(me.user?.id ?? null).reflections.filter((entry) => entry.body.trim()).slice(0, 8));
       if (!me.user) {
         const guest = loadGuest();
         const storedGoals = window.localStorage.getItem("hearth.goals");
@@ -133,6 +136,22 @@ export function DashboardView() {
         <Stat label="Today" value={`${data.stats.todayMinutes} min`} />
         <Stat label="This week" value={`${data.stats.weekMinutes} min`} />
       </div>
+      {reflections.length > 0 && (
+        <section className="rounded-3xl border border-border bg-card p-5">
+          <h2 className="font-heading text-2xl">Reflections</h2>
+          <p className="mt-1 text-sm text-muted-foreground">From your notebook, saved with the date.</p>
+          <ul className="mt-4 space-y-3">
+            {reflections.map((entry) => (
+              <li key={entry.id} className="border-b border-border/70 pb-3 last:border-0 last:pb-0">
+                <p className="text-xs tracking-wide text-muted-foreground">
+                  {new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" }).format(new Date(entry.createdAt))}
+                </p>
+                <p className="mt-1 text-sm leading-6">{entry.body.trim()}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <section className="rounded-3xl border border-border bg-card p-5">
         <h2 className="font-heading text-2xl">This week</h2>
         <div className="mt-4 grid grid-cols-7 items-end gap-2">

@@ -22,6 +22,8 @@ export type PlanBlock = {
   time: string;
   goal: string;
   done: boolean;
+  /** Calendar day (YYYY-MM-DD) for the weekly plan. */
+  day?: string;
 };
 
 export type StudyReflection = {
@@ -39,7 +41,7 @@ export type NotebookData = {
   reflections: StudyReflection[];
 };
 
-export const REFLECTION_PLACEHOLDER = "What went well?\n\nWhat should I review next?";
+export const REFLECTION_PLACEHOLDER = "What did you get done?";
 
 export type TextEdit = {
   value: string;
@@ -148,12 +150,14 @@ function parseBlocks(value: unknown, legacyPlan: string): PlanBlock[] {
       if (!item || typeof item !== "object") return [];
       const row = item as Record<string, unknown>;
       if (typeof row.id !== "string" || row.id.trim() === "") return [];
+      const day = text(row.day, 12);
       return [{
         id: row.id.slice(0, 80),
         subject: text(row.subject, 60),
         time: text(row.time, 24),
         goal: text(row.goal, 800),
         done: row.done === true,
+        day: /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : undefined,
       }];
     }).slice(0, 40);
     if (parsed.length > 0 || !legacyPlan.trim()) return parsed;
@@ -190,7 +194,7 @@ export function notebookIsEmpty(data: NotebookData) {
 export function blocksToPlan(blocks: PlanBlock[]) {
   return blocks
     .map((block) => {
-      const head = [block.subject.trim(), block.time.trim()].filter(Boolean).join(" · ");
+      const head = [block.day?.trim(), block.subject.trim(), block.time.trim()].filter(Boolean).join(" · ");
       const goal = block.goal.trim();
       const line = [head, goal].filter(Boolean).join(" — ");
       if (!line) return "";
@@ -199,6 +203,27 @@ export function blocksToPlan(blocks: PlanBlock[]) {
     .filter(Boolean)
     .join("\n")
     .slice(0, 8000);
+}
+
+/** Monday–Sunday calendar dates for the week that contains `today` (YYYY-MM-DD). */
+export function weekDates(today = torontoToday()) {
+  const [year, month, day] = today.split("-").map(Number);
+  if (!year || !month || !day) return [today];
+  const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  const mondayOffset = weekday === 0 ? -6 : 1 - weekday;
+  return Array.from({ length: 7 }, (_, index) => shiftDate(today, mondayOffset + index));
+}
+
+export function shiftDate(ymd: string, days: number) {
+  const [year, month, day] = ymd.split("-").map(Number);
+  const next = new Date(Date.UTC(year, month - 1, day + days));
+  return next.toISOString().slice(0, 10);
+}
+
+export function weekdayLabel(ymd: string) {
+  const [year, month, day] = ymd.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day, 12));
+  return new Intl.DateTimeFormat("en-CA", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(date);
 }
 
 export function noteMatches(note: Pick<StudyNote, "title" | "body">, subjectName: string, query: string) {

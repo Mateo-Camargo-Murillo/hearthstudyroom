@@ -1,12 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { X } from "lucide-react";
 import {
   blocksToPlan,
   continueBullet,
-  formatTaskDue,
-  groupDeskTasks,
   noteExportName,
   noteExportText,
   noteMatches,
@@ -15,6 +13,8 @@ import {
   toggleBullets,
   toggleWrap,
   torontoToday,
+  weekDates,
+  weekdayLabel,
   type NotebookData,
   type PlanBlock,
   type StudyNote,
@@ -22,24 +22,24 @@ import {
   type TextEdit,
 } from "@/lib/notebook";
 import { localDateKey } from "@/lib/stats";
-import type { Task } from "@/lib/types";
 
 const SECTIONS = [
   ["notes", "My Notes"],
-  ["plan", "Study plan"],
+  ["plan", "Weekly plan"],
   ["reflection", "Reflections"],
 ] as const;
 
 type Section = (typeof SECTIONS)[number][0];
 
+const PLACEHOLDER = "placeholder:text-[#5a4336]";
+
 export function StudyNotebook({
-  tasks,
   notebook,
   studyMinutes,
   onChange,
   onClose,
 }: {
-  tasks: Task[];
+  tasks: unknown;
   notebook: NotebookData;
   studyMinutes: Record<string, number>;
   onChange: (next: NotebookData) => void;
@@ -49,13 +49,10 @@ export function StudyNotebook({
   const [subjectId, setSubjectId] = useState<string | null>(notebook.subjects[0]?.id ?? null);
   const [noteId, setNoteId] = useState<string | null>(null);
   const [focusNoteId, setFocusNoteId] = useState<string | null>(null);
-  const [focusBlockId, setFocusBlockId] = useState<string | null>(null);
-  const [subjectDraft, setSubjectDraft] = useState("");
   const [query, setQuery] = useState("");
   const [reflectionId, setReflectionId] = useState<string | null>(notebook.reflections[0]?.id ?? null);
   const today = torontoToday();
-  const grouped = groupDeskTasks(tasks, today);
-  const index = SECTIONS.findIndex((item) => item[0] === section);
+  const days = weekDates(today);
   const activeSubject = notebook.subjects.find((subject) => subject.id === subjectId) ?? notebook.subjects[0] ?? null;
   const subjectNotes = notebook.notes.filter((note) => note.subjectId === activeSubject?.id);
   const searching = query.trim().length > 0;
@@ -72,36 +69,40 @@ export function StudyNotebook({
     day: "numeric",
     timeZone: "America/Toronto",
   }).format(new Date());
-
-  function turn(direction: -1 | 1) {
-    const next = SECTIONS[index + direction];
-    if (next) setSection(next[0]);
-  }
-
-  function addSubject(name: string) {
-    const cleaned = cleanName(name);
-    if (!cleaned || notebook.subjects.length >= 24) return;
-    if (notebook.subjects.some((subject) => subject.name.toLowerCase() === cleaned.toLowerCase())) {
-      const existing = notebook.subjects.find((subject) => subject.name.toLowerCase() === cleaned.toLowerCase());
-      if (existing) setSubjectId(existing.id);
-      setSubjectDraft("");
-      return;
-    }
-    const subject = { id: crypto.randomUUID(), name: cleaned, createdAt: new Date().toISOString() };
-    onChange({ ...notebook, subjects: [...notebook.subjects, subject] });
-    setSubjectId(subject.id);
-    setNoteId(null);
-    setSubjectDraft("");
-  }
+  const emptyNotes = notebook.notes.length === 0;
 
   function addNote() {
     if (notebook.notes.length >= 200) return;
-    const cleaned = cleanName(subjectDraft);
+    let subjects = notebook.subjects;
+    let subject = activeSubject ?? subjects.find((item) => item.name.toLowerCase() === "general") ?? null;
+    if (!subject) {
+      if (subjects.length >= 24) return;
+      subject = { id: crypto.randomUUID(), name: "General", createdAt: new Date().toISOString() };
+      subjects = [...subjects, subject];
+    }
+    const now = new Date().toISOString();
+    const note: StudyNote = { id: crypto.randomUUID(), subjectId: subject.id, title: "", body: "", createdAt: now, updatedAt: now };
+    onChange({ ...notebook, subjects, notes: [note, ...notebook.notes] });
+    setSubjectId(subject.id);
+    setNoteId(note.id);
+    setFocusNoteId(note.id);
+    setQuery("");
+  }
+
+  function updateNote(note: StudyNote, patch: Partial<Pick<StudyNote, "title" | "body">>) {
+    onChange({
+      ...notebook,
+      notes: notebook.notes.map((item) => (item.id === note.id ? { ...item, ...patch, updatedAt: new Date().toISOString() } : item)),
+    });
+  }
+
+  function setNoteSubject(note: StudyNote, name: string) {
+    const cleaned = cleanName(name);
     let subjects = notebook.subjects;
     let subject = cleaned
       ? subjects.find((item) => item.name.toLowerCase() === cleaned.toLowerCase()) ?? null
-      : activeSubject;
-    if (!subject && cleaned) {
+      : subjects.find((item) => item.id === note.subjectId) ?? null;
+    if (cleaned && !subject) {
       if (subjects.length >= 24) return;
       subject = { id: crypto.randomUUID(), name: cleaned, createdAt: new Date().toISOString() };
       subjects = [...subjects, subject];
@@ -114,21 +115,12 @@ export function StudyNotebook({
         subjects = [...subjects, subject];
       }
     }
-    const now = new Date().toISOString();
-    const note: StudyNote = { id: crypto.randomUUID(), subjectId: subject.id, title: "", body: "", createdAt: now, updatedAt: now };
-    onChange({ ...notebook, subjects, notes: [note, ...notebook.notes] });
-    setSubjectId(subject.id);
-    setNoteId(note.id);
-    setFocusNoteId(note.id);
-    setSubjectDraft("");
-    setQuery("");
-  }
-
-  function updateNote(note: StudyNote, patch: Partial<Pick<StudyNote, "title" | "body">>) {
     onChange({
       ...notebook,
-      notes: notebook.notes.map((item) => (item.id === note.id ? { ...item, ...patch, updatedAt: new Date().toISOString() } : item)),
+      subjects,
+      notes: notebook.notes.map((item) => (item.id === note.id ? { ...item, subjectId: subject!.id, updatedAt: new Date().toISOString() } : item)),
     });
+    setSubjectId(subject.id);
   }
 
   function removeNote(note: StudyNote) {
@@ -136,30 +128,44 @@ export function StudyNotebook({
     if (noteId === note.id) setNoteId(null);
   }
 
-  function removeSubject(id: string) {
-    onChange({
-      ...notebook,
-      subjects: notebook.subjects.filter((subject) => subject.id !== id),
-      notes: notebook.notes.filter((note) => note.subjectId !== id),
-    });
-    if (subjectId === id) setSubjectId(null);
-  }
-
   function setBlocks(blocks: PlanBlock[]) {
     onChange({ ...notebook, blocks, plan: blocksToPlan(blocks) });
   }
 
-  function addBlock() {
-    if (notebook.blocks.length >= 40) return;
-    const block: PlanBlock = { id: crypto.randomUUID(), subject: "", time: "", goal: "", done: false };
-    setBlocks([...notebook.blocks, block]);
-    setFocusBlockId(block.id);
+  function upsertDayGoal(day: string, goal: string) {
+    const existing = notebook.blocks.find((block) => block.day === day);
+    if (existing) {
+      setBlocks(notebook.blocks.map((block) => (block.id === existing.id ? { ...block, goal: goal.slice(0, 800) } : block)));
+      return;
+    }
+    if (!goal.trim() || notebook.blocks.length >= 40) return;
+    setBlocks([...notebook.blocks, { id: crypto.randomUUID(), subject: "", time: "", goal: goal.slice(0, 800), done: false, day }]);
   }
 
-  function addReflection() {
+  function upsertDayDeadline(day: string, deadline: string) {
+    const existing = notebook.blocks.find((block) => block.day === day);
+    if (existing) {
+      setBlocks(notebook.blocks.map((block) => (block.id === existing.id ? { ...block, time: deadline.slice(0, 24) } : block)));
+      return;
+    }
+    if (!deadline.trim() || notebook.blocks.length >= 40) return;
+    setBlocks([...notebook.blocks, { id: crypto.randomUUID(), subject: "", time: deadline.slice(0, 24), goal: "", done: false, day }]);
+  }
+
+  function saveReflection(body: string) {
+    const cleaned = body.slice(0, 400);
+    const todays = notebook.reflections.find((entry) => localDateKey(entry.createdAt, "America/Toronto") === today);
+    if (todays) {
+      onChange({
+        ...notebook,
+        reflections: notebook.reflections.map((entry) => (entry.id === todays.id ? { ...entry, body: cleaned, updatedAt: new Date().toISOString() } : entry)),
+      });
+      setReflectionId(todays.id);
+      return;
+    }
     if (notebook.reflections.length >= 100) return;
     const now = new Date().toISOString();
-    const entry: StudyReflection = { id: crypto.randomUUID(), body: "", createdAt: now, updatedAt: now };
+    const entry: StudyReflection = { id: crypto.randomUUID(), body: cleaned, createdAt: now, updatedAt: now };
     onChange({ ...notebook, reflections: [entry, ...notebook.reflections] });
     setReflectionId(entry.id);
   }
@@ -172,19 +178,26 @@ export function StudyNotebook({
         subjectName={activeNote ? subjectName(notebook, activeNote.subjectId) : ""}
         focusNoteId={focusNoteId}
         onChange={(patch) => activeNote && updateNote(activeNote, patch)}
+        onSubjectChange={(name) => activeNote && setNoteSubject(activeNote, name)}
         onAddNote={addNote}
         onRemoveNote={() => activeNote && removeNote(activeNote)}
+        showEmptyButton={emptyNotes}
       />
     );
   }
 
   return (
-    <section className="pointer-events-auto absolute top-16 right-3 bottom-28 left-3 z-30 flex min-h-0 flex-col md:right-auto md:w-[min(46rem,calc(100%-30rem))]" aria-label="Study notebook" data-notebook="open" data-notebook-section={section}>
-      <div className="flex min-h-0 flex-1 flex-col rounded-[1.6rem] bg-[#4a2e1c] p-2 shadow-[0_30px_70px_rgb(0_0_0/0.5),inset_0_1px_0_rgb(255_220_170/0.2)] md:p-3">
+    <section
+      className="pointer-events-auto absolute top-16 left-3 z-30 flex h-[min(34rem,calc(100dvh-10.5rem))] w-[min(28rem,calc(100%-1.5rem))] max-w-[calc(100%-1.5rem)] flex-col md:w-[min(27.5rem,42vw)]"
+      aria-label="Study notebook"
+      data-notebook="open"
+      data-notebook-section={section}
+    >
+      <div className="flex min-h-0 flex-1 flex-col rounded-[1.35rem] bg-[#4a2e1c] p-2 shadow-[0_30px_70px_rgb(0_0_0/0.5),inset_0_1px_0_rgb(255_220_170/0.2)]">
         <div className="mb-2 flex items-center gap-1 px-1 text-[#f3e6d0]">
           <div className="flex min-w-0 flex-1 gap-1" role="tablist" aria-label="Notebook pages">
             {SECTIONS.map(([id, label]) => (
-              <button key={id} type="button" role="tab" aria-selected={section === id} className={`truncate rounded-t-lg px-3 py-1.5 font-heading text-sm ${section === id ? "bg-[#f3e6d0] text-[#3b2a1e]" : "text-[#f3e6d0]/80 hover:bg-white/10"}`} onClick={() => setSection(id)}>
+              <button key={id} type="button" role="tab" aria-selected={section === id} className={`truncate rounded-t-lg px-2.5 py-1.5 font-heading text-sm ${section === id ? "bg-[#f3e6d0] text-[#3b2a1e]" : "text-[#f3e6d0]/80 hover:bg-white/10"}`} onClick={() => setSection(id)}>
                 {label}
               </button>
             ))}
@@ -193,86 +206,57 @@ export function StudyNotebook({
             <X className="size-4" />
           </button>
         </div>
-        <div className="notebook-book min-h-0 flex-1">
-          <div className="notebook-leaf notebook-leaf-left">
+        <div className="notebook-book notebook-book-compact min-h-0 flex-1">
+          <div className="notebook-leaf notebook-leaf-single">
             {section === "notes" && (
-              <NotesIndex
-                dateLabel={dateLabel}
-                subjects={notebook.subjects}
-                notes={visibleNotes}
-                query={query}
-                searching={searching}
-                subjectDraft={subjectDraft}
-                activeSubjectId={activeSubject?.id ?? null}
-                activeNoteId={activeNote?.id ?? null}
-                onQuery={setQuery}
-                onDraft={setSubjectDraft}
-                onSelectSubject={(id) => { setSubjectId(id); setNoteId(null); }}
-                onAddSubject={addSubject}
-                onRemoveSubject={removeSubject}
-                onSelectNote={(note) => { setSubjectId(note.subjectId); setNoteId(note.id); }}
-                onAddNote={addNote}
-                onRemoveNote={removeNote}
-              />
-            )}
-            {section === "notes" && (
-              <div className="min-h-0 flex-1 border-t border-[#7f93b2]/30 md:hidden">
-                {renderNoteEditor()}
-              </div>
+              emptyNotes ? (
+                renderNoteEditor()
+              ) : (
+                <div className="flex min-h-0 flex-1 flex-col md:grid md:grid-cols-[minmax(0,0.95fr)_minmax(0,1.15fr)]">
+                  <NotesIndex
+                    dateLabel={dateLabel}
+                    subjects={notebook.subjects}
+                    notes={visibleNotes}
+                    query={query}
+                    searching={searching}
+                    activeSubjectId={activeSubject?.id ?? null}
+                    activeNoteId={activeNote?.id ?? null}
+                    onQuery={setQuery}
+                    onSelectSubject={(id) => { setSubjectId(id); setNoteId(null); }}
+                    onSelectNote={(note) => { setSubjectId(note.subjectId); setNoteId(note.id); }}
+                    onAddNote={addNote}
+                    onRemoveNote={removeNote}
+                  />
+                  <div className="min-h-0 flex-1 border-t border-[#7f93b2]/30 md:border-t-0 md:border-l">
+                    {renderNoteEditor()}
+                  </div>
+                </div>
+              )
             )}
             {section === "plan" && (
-              <PlanPage
+              <WeeklyPlan
                 dateLabel={dateLabel}
+                days={days}
+                today={today}
                 blocks={notebook.blocks}
-                focusBlockId={focusBlockId}
-                onAdd={addBlock}
-                onPatch={(id, patch) => setBlocks(notebook.blocks.map((block) => (block.id === id ? { ...block, ...patch } : block)))}
-                onRemove={(id) => setBlocks(notebook.blocks.filter((block) => block.id !== id))}
+                onGoal={upsertDayGoal}
+                onDeadline={upsertDayDeadline}
               />
             )}
-            {section === "plan" && (
-              <div className="md:hidden">
-                <TodaySummary tasks={grouped.today} outstanding={grouped.outstanding.length} />
-              </div>
-            )}
             {section === "reflection" && (
-              <ReflectionIndex dateLabel={dateLabel} entries={notebook.reflections} activeId={activeReflection?.id ?? null} onSelect={setReflectionId} onAdd={addReflection} />
-            )}
-            {section === "reflection" && (
-              <div className="min-h-0 flex-1 border-t border-[#7f93b2]/30 md:hidden">
-                <ReflectionEditor
-                  entry={activeReflection}
-                  studyLabel={activeReflection ? reflectionStudyLabel(reflectionDay, today, studyMinutes[reflectionDay] ?? 0) : ""}
-                  minutes={studyMinutes[reflectionDay] ?? 0}
-                  onChange={(body) => activeReflection && onChange({ ...notebook, reflections: notebook.reflections.map((item) => item.id === activeReflection.id ? { ...item, body, updatedAt: new Date().toISOString() } : item) })}
-                />
-              </div>
-            )}
-          </div>
-          <div className="notebook-spine" aria-hidden="true" />
-          <div className="notebook-leaf notebook-leaf-right">
-            {section === "notes" && renderNoteEditor()}
-            {section === "plan" && <TodaySummary tasks={grouped.today} outstanding={grouped.outstanding.length} />}
-            {section === "reflection" && (
-              <ReflectionEditor
-                entry={activeReflection}
+              <ReflectionPage
+                today={today}
+                dateLabel={dateLabel}
+                entries={notebook.reflections}
+                activeId={activeReflection?.id ?? null}
                 studyLabel={activeReflection ? reflectionStudyLabel(reflectionDay, today, studyMinutes[reflectionDay] ?? 0) : ""}
                 minutes={studyMinutes[reflectionDay] ?? 0}
-                onChange={(body) => activeReflection && onChange({ ...notebook, reflections: notebook.reflections.map((item) => item.id === activeReflection.id ? { ...item, body, updatedAt: new Date().toISOString() } : item) })}
+                draft={activeReflection && localDateKey(activeReflection.createdAt, "America/Toronto") === today ? activeReflection.body : ""}
+                onSave={saveReflection}
+                onSelect={setReflectionId}
               />
             )}
           </div>
-        </div>
-        <div className="mt-2 flex items-center justify-between px-1 text-[#f3e6d0]">
-          <button type="button" className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-sm disabled:opacity-40" onClick={() => turn(-1)} disabled={index === 0} aria-label="Previous page">
-            <ChevronLeft className="size-4" />
-            Previous
-          </button>
-          <p className="text-xs tracking-wide">{SECTIONS[index]?.[1]}</p>
-          <button type="button" className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-sm disabled:opacity-40" onClick={() => turn(1)} disabled={index === SECTIONS.length - 1} aria-label="Next page">
-            Next
-            <ChevronRight className="size-4" />
-          </button>
         </div>
       </div>
     </section>
@@ -285,14 +269,10 @@ function NotesIndex({
   notes,
   query,
   searching,
-  subjectDraft,
   activeSubjectId,
   activeNoteId,
   onQuery,
-  onDraft,
   onSelectSubject,
-  onAddSubject,
-  onRemoveSubject,
   onSelectNote,
   onAddNote,
   onRemoveNote,
@@ -302,14 +282,10 @@ function NotesIndex({
   notes: StudyNote[];
   query: string;
   searching: boolean;
-  subjectDraft: string;
   activeSubjectId: string | null;
   activeNoteId: string | null;
   onQuery: (value: string) => void;
-  onDraft: (value: string) => void;
   onSelectSubject: (id: string) => void;
-  onAddSubject: (name: string) => void;
-  onRemoveSubject: (id: string) => void;
   onSelectNote: (note: StudyNote) => void;
   onAddNote: () => void;
   onRemoveNote: (note: StudyNote) => void;
@@ -319,32 +295,24 @@ function NotesIndex({
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeading title="My Notes" dateLabel={dateLabel} />
       <div className="notebook-margin min-h-0 flex-1 overflow-y-auto px-4 py-2">
-        <form className="mb-3 flex gap-2" onSubmit={(event) => { event.preventDefault(); onAddSubject(subjectDraft); }}>
-          <input value={subjectDraft} onChange={(event) => onDraft(event.target.value)} placeholder="Name a subject" aria-label="New subject" maxLength={40} className="min-w-0 flex-1 border-b border-[#7f93b2]/40 bg-transparent font-heading text-sm outline-none placeholder:text-[#6d5344]/70" />
-          <button type="submit" className="font-heading text-sm text-[#6d5344]">Add</button>
-        </form>
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <button type="button" className="rounded-full bg-[#3b2a1e] px-3 py-1.5 font-heading text-sm text-[#f3e6d0]" onClick={onAddNote} data-new-note="true">
-            + New note
-          </button>
-          {activeSubjectId && (
-            <button type="button" className="text-xs text-[#6d5344]" onClick={() => onRemoveSubject(activeSubjectId)}>Remove subject</button>
-          )}
-        </div>
-        {subjects.length === 0 && <p className="mb-3 font-heading text-sm text-[#6d5344]">Name the subject you are studying, or start a note and it will be filed under General.</p>}
-        <div className="mb-3 flex flex-wrap gap-1">
-          {subjects.map((subject) => (
-            <button key={subject.id} type="button" className={`rounded-full px-2 py-1 font-heading text-xs ${subject.id === activeSubjectId ? "bg-[#3b2a1e] text-[#f3e6d0]" : "text-[#3b2a1e] ring-1 ring-[#3b2a1e]/25"}`} onClick={() => onSelectSubject(subject.id)} aria-pressed={subject.id === activeSubjectId}>
-              {subject.name}
-            </button>
-          ))}
-        </div>
+        <button type="button" className="mb-3 rounded-full bg-[#3b2a1e] px-3 py-1.5 font-heading text-sm text-[#f3e6d0]" onClick={onAddNote} data-new-note="true">
+          + New note
+        </button>
+        {subjects.length > 0 && (
+          <div className="mb-3 flex flex-wrap gap-1">
+            {subjects.map((subject) => (
+              <button key={subject.id} type="button" className={`rounded-full px-2 py-1 font-heading text-xs ${subject.id === activeSubjectId ? "bg-[#3b2a1e] text-[#f3e6d0]" : "text-[#3b2a1e] ring-1 ring-[#3b2a1e]/25"}`} onClick={() => onSelectSubject(subject.id)} aria-pressed={subject.id === activeSubjectId}>
+                {subject.name}
+              </button>
+            ))}
+          </div>
+        )}
         <label className="mb-3 flex items-center gap-2 border-b border-[#7f93b2]/40">
-          <span className="text-xs text-[#6d5344]" aria-hidden="true">Search</span>
-          <input value={query} onChange={(event) => onQuery(event.target.value)} placeholder="Subject or words in a note" aria-label="Search notes" className="min-w-0 flex-1 bg-transparent py-1 font-heading text-sm outline-none placeholder:text-[#6d5344]/70" data-note-search="true" />
+          <span className="text-xs text-[#5a4336]" aria-hidden="true">Search</span>
+          <input value={query} onChange={(event) => onQuery(event.target.value)} placeholder="Subject or words in a note" aria-label="Search notes" className={`min-w-0 flex-1 bg-transparent py-1 font-heading text-sm outline-none ${PLACEHOLDER}`} data-note-search="true" />
         </label>
         {notes.length === 0 && (
-          <p className="font-heading text-sm text-[#6d5344]">
+          <p className="font-heading text-sm text-[#5a4336]">
             {searching ? "No notes match that search." : "No notes on this subject yet."}
           </p>
         )}
@@ -356,12 +324,12 @@ function NotesIndex({
                 <div className="flex items-start gap-2">
                   <button type="button" className={`min-w-0 flex-1 text-left font-heading text-[1.02rem] ${note.id === activeNoteId ? "text-[#3b2a1e]" : "text-[#3b2a1e]/75"}`} onClick={() => onSelectNote(note)}>
                     <span className="block">{note.title.trim() || "Untitled note"}</span>
-                    {searching && name && <span className="block text-xs text-[#6d5344]">{name}</span>}
+                    {searching && name && <span className="block text-xs text-[#5a4336]">{name}</span>}
                   </button>
                   {pendingId === note.id ? (
                     <ConfirmDelete onConfirm={() => { onRemoveNote(note); setPendingId(null); }} onCancel={() => setPendingId(null)} />
                   ) : (
-                    <button type="button" className="text-xs text-[#6d5344]" onClick={() => setPendingId(note.id)} aria-label={`Delete ${note.title || "untitled note"}`}>Delete</button>
+                    <button type="button" className="text-xs text-[#5a4336]" onClick={() => setPendingId(note.id)} aria-label={`Delete ${note.title || "untitled note"}`}>Delete</button>
                   )}
                 </div>
               </li>
@@ -378,22 +346,31 @@ function NoteEditor({
   subjectName,
   focusNoteId,
   onChange,
+  onSubjectChange,
   onAddNote,
   onRemoveNote,
+  showEmptyButton,
 }: {
   note: StudyNote | null;
   subjectName: string;
   focusNoteId: string | null;
   onChange: (patch: Partial<Pick<StudyNote, "title" | "body">>) => void;
+  onSubjectChange: (name: string) => void;
   onAddNote: () => void;
   onRemoveNote: () => void;
+  showEmptyButton: boolean;
 }) {
   const titleRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const pendingSelection = useRef<{ start: number; end: number } | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [subjectDraft, setSubjectDraft] = useState(subjectName === "General" ? "" : subjectName);
   const saved = useSavedFlag(note ? `${note.id}:${note.title}\n${note.body}` : "");
   const openNoteId = note?.id ?? null;
+
+  useEffect(() => {
+    setSubjectDraft(subjectName === "General" ? "" : subjectName);
+  }, [subjectName, openNoteId]);
 
   useEffect(() => {
     if (!openNoteId || openNoteId !== focusNoteId) return;
@@ -427,23 +404,36 @@ function NoteEditor({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeading title={note ? "Note" : "My Notes"} dateLabel={note ? subjectName : ""} aside={note && saved ? <span className="text-xs tracking-wide text-[#6d5344]" role="status" data-saved="true">Saved</span> : null} />
+      <PageHeading title={note ? "Note" : "My Notes"} dateLabel="" aside={note && saved ? <span className="text-xs tracking-wide text-[#5a4336]" role="status" data-saved="true">Saved</span> : null} />
       <div className="notebook-margin flex min-h-0 flex-1 flex-col px-4 py-2">
         {note ? (
           <>
-            <input ref={titleRef} value={note.title} onChange={(event) => onChange({ title: event.target.value.slice(0, 120) })} placeholder="Title" aria-label="Note title" data-note-title="true" className="mb-2 w-full bg-transparent font-heading text-xl outline-none placeholder:text-[#6d5344]/60" />
+            <input ref={titleRef} value={note.title} onChange={(event) => onChange({ title: event.target.value.slice(0, 120) })} placeholder="Title" aria-label="Note title" data-note-title="true" className={`mb-2 w-full bg-transparent font-heading text-xl outline-none ${PLACEHOLDER}`} />
+            <label className="mb-2 block">
+              <span className="text-[0.65rem] tracking-wide text-[#5a4336]">Subject (optional)</span>
+              <input
+                value={subjectDraft}
+                onChange={(event) => setSubjectDraft(event.target.value.slice(0, 40))}
+                onBlur={() => onSubjectChange(subjectDraft)}
+                onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); onSubjectChange(subjectDraft); } }}
+                placeholder="e.g. Biology"
+                aria-label="Note subject"
+                maxLength={40}
+                className={`w-full border-b border-[#7f93b2]/40 bg-transparent font-heading text-sm outline-none ${PLACEHOLDER}`}
+              />
+            </label>
             <div className="mb-2 flex flex-wrap items-center gap-1" role="toolbar" aria-label="Note formatting">
               <FormatButton label="Bold" onClick={() => format("bold")}>B</FormatButton>
               <FormatButton label="Italic" onClick={() => format("italic")} italic>I</FormatButton>
               <FormatButton label="Bullet list" onClick={() => format("list")}>List</FormatButton>
               <span className="mx-1 h-4 w-px bg-[#7f93b2]/40" aria-hidden="true" />
-              <button type="button" className="rounded px-1.5 py-0.5 font-heading text-sm text-[#3b2a1e] hover:bg-[#3b2a1e]/10" onClick={() => downloadText(noteExportName(note.title), noteExportText(note, subjectName))} data-export-note="true">
+              <button type="button" className="rounded px-1.5 py-0.5 font-heading text-sm text-[#3b2a1e] hover:bg-[#3b2a1e]/10" onClick={() => downloadText(noteExportName(note.title), noteExportText(note, subjectName || "General"))} data-export-note="true">
                 Export
               </button>
               {confirming ? (
                 <ConfirmDelete onConfirm={() => { setConfirming(false); onRemoveNote(); }} onCancel={() => setConfirming(false)} />
               ) : (
-                <button type="button" className="rounded px-1.5 py-0.5 font-heading text-sm text-[#6d5344] hover:bg-[#3b2a1e]/10" onClick={() => setConfirming(true)} data-delete-note="true">
+                <button type="button" className="rounded px-1.5 py-0.5 font-heading text-sm text-[#5a4336] hover:bg-[#3b2a1e]/10" onClick={() => setConfirming(true)} data-delete-note="true">
                   Delete
                 </button>
               )}
@@ -471,178 +461,146 @@ function NoteEditor({
               }}
               placeholder="Write what you want to remember."
               aria-label="Note"
-              className="notebook-rules min-h-32 w-full flex-1 resize-none bg-transparent font-heading text-[1.05rem] outline-none placeholder:text-[#6d5344]/60"
+              className={`notebook-rules min-h-32 w-full flex-1 resize-none bg-transparent font-heading text-[1.05rem] outline-none ${PLACEHOLDER}`}
             />
           </>
-        ) : (
-          <div className="flex flex-col items-start gap-3 py-2">
-            <p className="font-heading text-[1.05rem] text-[#3b2a1e]">This page is waiting for a note.</p>
-            <p className="font-heading text-sm text-[#6d5344]">Write a subject on the left if you want one, then open a fresh page here.</p>
+        ) : showEmptyButton ? (
+          <div className="flex flex-col items-start gap-3 py-6">
+            <p className="font-heading text-[1.05rem] text-[#3b2a1e]">Start a note when you are ready.</p>
             <button type="button" className="rounded-full bg-[#3b2a1e] px-3 py-1.5 font-heading text-sm text-[#f3e6d0]" onClick={onAddNote} data-new-note="empty">
               + New note
             </button>
           </div>
+        ) : (
+          <p className="py-6 font-heading text-sm text-[#5a4336]">Pick a note on the left, or add a new one.</p>
         )}
       </div>
     </div>
   );
 }
 
-function PlanPage({
+function WeeklyPlan({
   dateLabel,
+  days,
+  today,
   blocks,
-  focusBlockId,
-  onAdd,
-  onPatch,
-  onRemove,
+  onGoal,
+  onDeadline,
 }: {
   dateLabel: string;
+  days: string[];
+  today: string;
   blocks: PlanBlock[];
-  focusBlockId: string | null;
-  onAdd: () => void;
-  onPatch: (id: string, patch: Partial<Omit<PlanBlock, "id">>) => void;
-  onRemove: (id: string) => void;
+  onGoal: (day: string, goal: string) => void;
+  onDeadline: (day: string, deadline: string) => void;
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeading title="Study plan" dateLabel={dateLabel} />
+      <PageHeading title="Weekly plan" dateLabel={dateLabel} />
       <div className="notebook-margin min-h-0 flex-1 overflow-y-auto px-4 py-2">
-        <p className="mb-3 font-heading text-sm text-[#6d5344]">This page is for editing. Each block is one sitting: a subject, a time, and the goal.</p>
-        {blocks.length === 0 && <p className="mb-3 font-heading text-[1.05rem]">No blocks yet. Add the first sitting below.</p>}
+        <p className="mb-3 font-heading text-sm text-[#5a4336]">
+          Goals and deadlines for the week. Today’s to-dos stay in Tasks.
+        </p>
         <ul className="space-y-3">
-          {blocks.map((block) => (
-            <PlanBlockRow key={block.id} block={block} focus={block.id === focusBlockId} onPatch={(patch) => onPatch(block.id, patch)} onRemove={() => onRemove(block.id)} />
-          ))}
-        </ul>
-        <button type="button" className="mt-3 rounded-full bg-[#3b2a1e] px-3 py-1.5 font-heading text-sm text-[#f3e6d0]" onClick={onAdd} data-add-block="true">
-          + Add block
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function PlanBlockRow({
-  block,
-  focus,
-  onPatch,
-  onRemove,
-}: {
-  block: PlanBlock;
-  focus: boolean;
-  onPatch: (patch: Partial<Omit<PlanBlock, "id">>) => void;
-  onRemove: () => void;
-}) {
-  const subjectRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (!focus) return;
-    const node = subjectRef.current;
-    if (!node || node.getClientRects().length === 0) return;
-    node.focus();
-  }, [focus]);
-
-  return (
-    <li className={`border-b border-[#7f93b2]/40 pb-3 ${block.done ? "opacity-70" : ""}`} data-plan-block={block.id} data-plan-done={block.done ? "true" : "false"}>
-      <div className="mb-1 flex items-center justify-between gap-2">
-        <label className="flex items-center gap-2 font-heading text-sm text-[#3b2a1e]">
-          <input type="checkbox" checked={block.done} onChange={(event) => onPatch({ done: event.target.checked })} aria-label={`Mark ${block.subject.trim() || "this block"} done`} />
-          Done
-        </label>
-        <button type="button" className="text-xs text-[#6d5344]" onClick={onRemove} aria-label={`Delete ${block.subject.trim() || "block"}`}>Delete</button>
-      </div>
-      <div className={`grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_7.5rem] ${block.done ? "line-through decoration-[#6d5344]/70" : ""}`}>
-        <LineField inputRef={subjectRef} label="Subject" value={block.subject} placeholder="Biology" maxLength={60} onChange={(subject) => onPatch({ subject })} marker="subject" />
-        <LineField label="Time" value={block.time} placeholder="25 min" maxLength={24} onChange={(time) => onPatch({ time })} />
-      </div>
-      <div className={block.done ? "line-through decoration-[#6d5344]/70" : ""}>
-        <LineField label="Goal" value={block.goal} placeholder="What finished looks like" maxLength={800} onChange={(goal) => onPatch({ goal })} />
-      </div>
-    </li>
-  );
-}
-
-function TodaySummary({ tasks, outstanding }: { tasks: Task[]; outstanding: number }) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeading title="Today" dateLabel="From your task list" />
-      <div className="notebook-margin min-h-0 flex-1 overflow-y-auto px-4 py-3" data-today-summary="tasks">
-        <p className="font-heading text-sm text-[#6d5344]">Outstanding tasks due today. Check them off in Tasks.</p>
-        {tasks.length === 0 ? (
-          <p className="mt-4 font-heading text-[1.05rem]">Nothing is due today.</p>
-        ) : (
-          <ul className="mt-3">
-            {tasks.slice(0, 6).map((task) => (
-              <li key={task.id} className="border-b border-[#7f93b2]/35 py-2 font-heading text-[1.02rem]">
-                {task.title}
-                {task.dueOn && task.dueOn < torontoToday() && <span className="ml-2 text-xs text-[#6d5344]">Due {formatTaskDue(task.dueOn)}</span>}
+          {days.map((day) => {
+            const block = blocks.find((item) => item.day === day);
+            return (
+              <li key={day} className={`rounded-xl px-2 py-2 ${day === today ? "bg-[#3b2a1e]/8" : ""}`} data-plan-day={day}>
+                <p className="font-heading text-sm text-[#3b2a1e]">{weekdayLabel(day)}{day === today ? " · today" : ""}</p>
+                <label className="mt-1 block">
+                  <span className="text-[0.65rem] tracking-wide text-[#5a4336]">Goal</span>
+                  <input
+                    value={block?.goal ?? ""}
+                    onChange={(event) => onGoal(day, event.target.value)}
+                    placeholder="What should this day move forward?"
+                    aria-label={`Goal for ${weekdayLabel(day)}`}
+                    maxLength={800}
+                    className={`w-full border-b border-[#7f93b2]/40 bg-transparent font-heading text-[1.02rem] outline-none ${PLACEHOLDER}`}
+                  />
+                </label>
+                <label className="mt-1 block">
+                  <span className="text-[0.65rem] tracking-wide text-[#5a4336]">Deadline</span>
+                  <input
+                    value={block?.time ?? ""}
+                    onChange={(event) => onDeadline(day, event.target.value)}
+                    placeholder="Optional — e.g. essay due"
+                    aria-label={`Deadline for ${weekdayLabel(day)}`}
+                    maxLength={24}
+                    className={`w-full border-b border-[#7f93b2]/40 bg-transparent font-heading text-[1.02rem] outline-none ${PLACEHOLDER}`}
+                  />
+                </label>
               </li>
-            ))}
-          </ul>
-        )}
-        {tasks.length > 6 && <p className="mt-2 text-xs text-[#6d5344]">And {tasks.length - 6} more in Tasks.</p>}
-        {outstanding > 0 && <p className="mt-4 text-sm text-[#6d5344]">{outstanding} other {outstanding === 1 ? "task is" : "tasks are"} still open in Tasks.</p>}
+            );
+          })}
+        </ul>
       </div>
     </div>
   );
 }
 
-function ReflectionIndex({
+function ReflectionPage({
+  today,
   dateLabel,
   entries,
   activeId,
+  studyLabel,
+  minutes,
+  draft,
+  onSave,
   onSelect,
-  onAdd,
 }: {
+  today: string;
   dateLabel: string;
   entries: StudyReflection[];
   activeId: string | null;
+  studyLabel: string;
+  minutes: number;
+  draft: string;
+  onSave: (body: string) => void;
   onSelect: (id: string) => void;
-  onAdd: () => void;
 }) {
+  const [text, setText] = useState(draft);
+  useEffect(() => {
+    setText(draft);
+  }, [draft, today]);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeading title="Reflections" dateLabel={dateLabel} />
       <div className="notebook-margin min-h-0 flex-1 overflow-y-auto px-4 py-2">
-        <button type="button" className="mb-3 rounded-full bg-[#3b2a1e] px-3 py-1.5 font-heading text-sm text-[#f3e6d0]" onClick={onAdd}>New reflection</button>
-        {entries.length === 0 && <p className="font-heading text-sm text-[#6d5344]">A few lines about how the study went.</p>}
+        <p className="mb-2 font-heading text-sm text-[#3b2a1e]">What did you get done?</p>
+        {studyLabel && <p className="mb-2 text-xs text-[#5a4336]" data-study-time={minutes}>{studyLabel}</p>}
+        <textarea
+          value={text}
+          onChange={(event) => setText(event.target.value.slice(0, 400))}
+          onBlur={() => { if (text.trim() || draft.trim()) onSave(text); }}
+          placeholder={REFLECTION_PLACEHOLDER}
+          aria-label="Today’s reflection"
+          rows={3}
+          className={`mb-2 w-full resize-none rounded-xl border border-[#7f93b2]/35 bg-[#f6ead6]/70 px-3 py-2 font-heading text-[1.02rem] outline-none ${PLACEHOLDER}`}
+        />
+        <button
+          type="button"
+          className="mb-4 rounded-full bg-[#3b2a1e] px-3 py-1.5 font-heading text-sm text-[#f3e6d0]"
+          onClick={() => onSave(text)}
+        >
+          Save for today
+        </button>
+        <p className="mb-2 text-xs tracking-wide text-[#5a4336]">Saved with the date for My Progress</p>
         <ul>
-          {entries.map((entry) => (
-            <li key={entry.id} className="border-b border-[#7f93b2]/35 py-2">
-              <button type="button" className={`text-left font-heading text-[1.02rem] ${entry.id === activeId ? "text-[#3b2a1e]" : "text-[#3b2a1e]/75"}`} onClick={() => onSelect(entry.id)}>
-                <span className="block text-xs text-[#6d5344]">{new Intl.DateTimeFormat("en-CA", { month: "short", day: "numeric", timeZone: "America/Toronto" }).format(new Date(entry.createdAt))}</span>
-                {entry.body.trim().slice(0, 80) || "Empty page"}
-              </button>
-            </li>
-          ))}
+          {entries.map((entry) => {
+            const day = localDateKey(entry.createdAt, "America/Toronto");
+            const label = new Intl.DateTimeFormat("en-CA", { month: "short", day: "numeric", timeZone: "America/Toronto" }).format(new Date(entry.createdAt));
+            return (
+              <li key={entry.id} className="border-b border-[#7f93b2]/35 py-2">
+                <button type="button" className={`w-full text-left font-heading text-[1.02rem] ${entry.id === activeId ? "text-[#3b2a1e]" : "text-[#3b2a1e]/75"}`} onClick={() => { onSelect(entry.id); if (day === today) setText(entry.body); }}>
+                  <span className="block text-xs text-[#5a4336]">{label}{day === today ? " · today" : ""}</span>
+                  {entry.body.trim().slice(0, 100) || "Empty reflection"}
+                </button>
+              </li>
+            );
+          })}
         </ul>
-      </div>
-    </div>
-  );
-}
-
-function ReflectionEditor({
-  entry,
-  studyLabel,
-  minutes,
-  onChange,
-}: {
-  entry: StudyReflection | null;
-  studyLabel: string;
-  minutes: number;
-  onChange: (body: string) => void;
-}) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeading title="Reflection" dateLabel={entry ? new Intl.DateTimeFormat("en-CA", { month: "long", day: "numeric", timeZone: "America/Toronto" }).format(new Date(entry.createdAt)) : ""} />
-      <div className="notebook-margin flex min-h-0 flex-1 flex-col px-4 py-2">
-        {entry ? (
-          <>
-            <p className="mb-2 font-heading text-sm text-[#6d5344]" data-study-time={minutes}>{studyLabel}</p>
-            <textarea value={entry.body} onChange={(event) => onChange(event.target.value.slice(0, 8000))} placeholder={REFLECTION_PLACEHOLDER} aria-label="Reflection" className="notebook-rules min-h-40 w-full flex-1 resize-none bg-transparent font-heading text-[1.05rem] outline-none placeholder:text-[#6d5344]/60" />
-          </>
-        ) : (
-          <p className="font-heading text-sm text-[#6d5344]">Start a reflection when you want to look back on the work.</p>
-        )}
       </div>
     </div>
   );
@@ -652,45 +610,11 @@ function PageHeading({ title, dateLabel, aside }: { title: string; dateLabel: st
   return (
     <div className="flex items-end justify-between gap-3 border-b border-[#7f93b2]/30 px-5 pt-4 pb-2">
       <div className="min-w-0">
-        <h2 className="font-heading text-[1.55rem] leading-none text-[#3b2a1e]">{title}</h2>
-        {dateLabel && <p className="mt-1 text-xs tracking-wide text-[#6d5344]">{dateLabel}</p>}
+        <h2 className="font-heading text-[1.4rem] leading-none text-[#3b2a1e]">{title}</h2>
+        {dateLabel && <p className="mt-1 text-xs tracking-wide text-[#5a4336]">{dateLabel}</p>}
       </div>
       {aside}
     </div>
-  );
-}
-
-function LineField({
-  label,
-  value,
-  placeholder,
-  maxLength,
-  onChange,
-  inputRef,
-  marker,
-}: {
-  label: string;
-  value: string;
-  placeholder: string;
-  maxLength: number;
-  onChange: (value: string) => void;
-  inputRef?: Ref<HTMLInputElement>;
-  marker?: string;
-}) {
-  return (
-    <label className="mt-1 block">
-      <span className="text-[0.65rem] tracking-wide text-[#6d5344]">{label}</span>
-      <input
-        ref={inputRef}
-        value={value}
-        placeholder={placeholder}
-        aria-label={label === "Subject" ? "Block subject" : label === "Time" ? "Block time" : "Block goal"}
-        maxLength={maxLength}
-        onChange={(event) => onChange(event.target.value.slice(0, maxLength))}
-        data-plan-field={marker}
-        className="w-full border-b border-[#7f93b2]/40 bg-transparent font-heading text-[1.02rem] outline-none placeholder:text-[#6d5344]/50"
-      />
-    </label>
   );
 }
 
@@ -704,7 +628,7 @@ function FormatButton({ label, onClick, italic, children }: { label: string; onC
 
 function ConfirmDelete({ onConfirm, onCancel }: { onConfirm: () => void; onCancel: () => void }) {
   return (
-    <span className="flex shrink-0 items-center gap-2 text-xs text-[#6d5344]">
+    <span className="flex shrink-0 items-center gap-2 text-xs text-[#5a4336]">
       <span>Delete this note?</span>
       <button type="button" className="font-heading text-[#3b2a1e] underline" onClick={onConfirm}>Delete</button>
       <button type="button" onClick={onCancel}>Keep</button>
