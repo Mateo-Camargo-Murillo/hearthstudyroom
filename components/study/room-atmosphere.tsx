@@ -436,15 +436,20 @@ function buildExteriorMask(image: HTMLImageElement, roomId: string, openings: Op
   context.putImageData(masked, 0, 0);
   if (roomId === "forest-cottage") fillForestGaps(context, source);
   erodeExterior(context);
-  // Soften the dome mask so clear-sky cover cannot fray the wood rim.
+  // Soft anti-aliased sky opening; exclude the telescope silhouette.
   if (roomId === "midnight-observatory") {
+    const opening = openings.find((item) => item.shape === "ellipse");
+    if (opening && opening.shape === "ellipse") {
+      const soft = softObservatoryWindow(source, opening);
+      if (soft) return soft;
+    }
     erodeExterior(context);
     const soft = document.createElement("canvas");
     soft.width = IMAGE_W;
     soft.height = IMAGE_H;
     const ink = soft.getContext("2d");
     if (ink) {
-      ink.filter = "blur(1.1px)";
+      ink.filter = "blur(1.6px)";
       ink.drawImage(canvas, 0, 0);
       context.clearRect(0, 0, IMAGE_W, IMAGE_H);
       context.drawImage(soft, 0, 0);
@@ -1544,33 +1549,37 @@ function drawSnow(pen: CanvasRenderingContext2D, flakes: Flake[], dt: number, le
   }
 }
 
-type PaintedDrift = { cover: HTMLCanvasElement; sprite: HTMLCanvasElement; kind: "day" | "sunset" };
+type PaintedDrift = {
+  cover: HTMLCanvasElement;
+  sprite: HTMLCanvasElement;
+  window: HTMLCanvasElement;
+  kind: "day" | "sunset";
+};
 
 /**
- * Lift the painted clouds off the day and sunset plates. Clear draws only the
- * empty sky. Cloudy draws those same clouds sliding left to right. Night is a
- * starfield, so it stays as painted.
+ * Lift painted clouds off the day and sunset plates, clipped to a soft window
+ * mask that follows the real arched opening and excludes the telescope.
  */
 async function buildPaintedDrift(image: HTMLImageElement, openings: Opening[]): Promise<PaintedDrift | null> {
   const opening = openings.find((item) => item.shape === "ellipse");
   if (!opening || opening.shape !== "ellipse") return null;
   const pixels = readPlate(image);
   if (!pixels) return null;
-  const { cx, cy, rx, ry } = opening;
-  const x0 = Math.max(0, Math.floor(cx - rx));
-  const x1 = Math.min(IMAGE_W - 1, Math.ceil(cx + rx));
-  const y0 = Math.max(0, Math.floor(cy - ry));
-  const y1 = Math.min(IMAGE_H - 1, Math.ceil(cy + ry));
 
   let lumSum = 0;
   let lumCount = 0;
   let blueCount = 0;
+  const { cx, cy, rx, ry } = opening;
+  const x0 = Math.max(0, Math.floor(cx - rx - 8));
+  const x1 = Math.min(IMAGE_W - 1, Math.ceil(cx + rx + 8));
+  const y0 = Math.max(0, Math.floor(cy - ry - 8));
+  const y1 = Math.min(IMAGE_H - 1, Math.ceil(cy + ry + 8));
   const normal = emptyNormal(6);
   for (let y = y0; y <= y1; y += 1) {
     for (let x = x0; x <= x1; x += 1) {
       const nx = (x - cx) / rx;
       const ny = (y - cy) / ry;
-      if (nx * nx + ny * ny > 1) continue;
+      if (nx * nx + ny * ny > 1.05) continue;
       const offset = (y * IMAGE_W + x) * 4;
       const red = pixels[offset];
       const green = pixels[offset + 1];
@@ -1578,7 +1587,7 @@ async function buildPaintedDrift(image: HTMLImageElement, openings: Opening[]): 
       const lum = (red + green + blue) / 3;
       lumSum += lum;
       lumCount += 1;
-      if (blue > red + 16 && blue > 145 && lum < 210 && red < 200 && !isBrass(red, green, blue, lum)) {
+      if (blue > red + 16 && blue > 145 && lum < 210 && red < 200 && !isTelescopePixel(red, green, blue, lum)) {
         addSample(normal, [1, nx, ny, nx * nx, ny * ny, nx * ny], red, green, blue);
         blueCount += 1;
       }
@@ -1586,11 +1595,14 @@ async function buildPaintedDrift(image: HTMLImageElement, openings: Opening[]): 
   }
   if (lumCount < 1000 || lumSum / lumCount < 80) return null;
 
+  // Metal silhouette always from the day plate so sunset orange is not treated as brass.
   const maskPixels = blueCount > 8000 ? pixels : await readPlateSrc("/rooms/midnight-observatory-day.jpg");
   if (!maskPixels) return null;
   const metal = barrelMask(maskPixels, opening);
-  if (blueCount > 8000) return paintDayDrift(pixels, opening, metal, normal);
-  return paintSunsetDrift(pixels, opening, metal);
+  const window = softObservatoryWindow(maskPixels, opening, metal) ?? softObservatoryWindow(pixels, opening, metal);
+  if (!window) return null;
+  if (blueCount > 8000) return paintDayDrift(pixels, opening, metal, normal, window);
+  return paintSunsetDrift(pixels, opening, metal, window);
 }
 
 function readPlate(image: HTMLImageElement) {
@@ -1609,25 +1621,103 @@ function readPlateSrc(src: string) {
   return image.decode().then(() => readPlate(image)).catch(() => null);
 }
 
-/** The brass telescope, taken from the day plate so the orange sunset is not treated as metal. */
+/** Soft anti-aliased sky opening; telescope and interior stay out. */
+function softObservatoryWindow(
+  pixels: Uint8ClampedArray,
+  opening: { cx: number; cy: number; rx: number; ry: number },
+  metal?: Uint8Array,
+) {
+  const scope = metal ?? barrelMask(pixels, opening);
+  const alpha = new Float32Array(IMAGE_W * IMAGE_H);
+  const { cx, cy, rx, ry } = opening;
+  const x0 = Math.max(0, Math.floor(cx - rx - 12));
+  const x1 = Math.min(IMAGE_W - 1, Math.ceil(cx + rx + 12));
+  const y0 = Math.max(0, Math.floor(cy - ry - 12));
+  const y1 = Math.min(IMAGE_H - 1, Math.ceil(cy + ry + 12));
+  for (let y = y0; y <= y1; y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      const index = y * IMAGE_W + x;
+      if (scope[index]) continue;
+      const nx = (x - cx) / rx;
+      const ny = (y - cy) / ry;
+      const rim = Math.sqrt(nx * nx + ny * ny);
+      // Soft ellipse falloff — the real window is circular/arched, not a hard stamp.
+      const edge = rim <= 0.9 ? 1 : rim >= 1.02 ? 0 : 1 - (rim - 0.9) / 0.12;
+      if (edge <= 0) continue;
+      const offset = index * 4;
+      const red = pixels[offset];
+      const green = pixels[offset + 1];
+      const blue = pixels[offset + 2];
+      const lum = (red + green + blue) / 3;
+      if (!isObservatorySky(red, green, blue, lum)) continue;
+      // Keep the dark sill and wood rail below the glass out of the sky.
+      if (y > cy + ry * 0.72 && lum < 120 && blue < 110) continue;
+      alpha[index] = edge;
+    }
+  }
+  // Carve a soft hole around the telescope so no sky wash or cloud sits on brass.
+  const carve = dilateMask(scope, 10, x0, Math.max(0, Math.floor(cy - 40)), x1, Math.min(IMAGE_H - 1, Math.ceil(cy + ry + 90)));
+  for (let y = y0; y <= y1; y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      const index = y * IMAGE_W + x;
+      if (!carve[index] || alpha[index] <= 0) continue;
+      alpha[index] *= 0;
+    }
+  }
+  const plate = emptyPlate();
+  for (let i = 0; i < alpha.length; i += 1) {
+    const a = Math.round(Math.max(0, Math.min(1, alpha[i])) * 255);
+    if (!a) continue;
+    const offset = i * 4;
+    plate.data[offset] = 255;
+    plate.data[offset + 1] = 255;
+    plate.data[offset + 2] = 255;
+    plate.data[offset + 3] = a;
+  }
+  const hard = plateOf(plate);
+  const soft = document.createElement("canvas");
+  soft.width = IMAGE_W;
+  soft.height = IMAGE_H;
+  const ink = soft.getContext("2d");
+  if (!ink) return hard;
+  ink.filter = "blur(1.8px)";
+  ink.drawImage(hard, 0, 0);
+  return soft;
+}
+
+function isObservatorySky(red: number, green: number, blue: number, lum: number) {
+  if (isTelescopePixel(red, green, blue, lum)) return false;
+  // Day blue / pale sky and white cloud.
+  if (blue > 110 && lum > 95 && blue + 8 >= red) return true;
+  if (lum > 175 && Math.abs(red - blue) < 40 && green > 140) return true;
+  // Sunset peach / rose / violet sky.
+  if (red > 150 && green > 70 && lum > 100 && (red > blue || blue > 120)) return true;
+  if (red > 120 && blue > 130 && green > 80 && lum > 110) return true;
+  return false;
+}
+
+/** Brass barrel, warm flare, and dark metal on the day plate. */
 function barrelMask(pixels: Uint8ClampedArray, opening: { cx: number; cy: number; rx: number; ry: number }) {
   const { cx, cy, rx, ry } = opening;
   const brass = new Uint8Array(IMAGE_W * IMAGE_H);
   const x0 = Math.max(0, Math.floor(cx - rx));
-  const x1 = Math.min(IMAGE_W - 1, Math.ceil(cx + rx));
-  const y0 = Math.max(0, Math.floor(cy - ry));
-  const y1 = Math.min(IMAGE_H - 1, Math.ceil(cy + ry + 80));
+  const x1 = Math.min(IMAGE_W - 1, Math.ceil(cx + rx + 24));
+  const y0 = Math.max(0, Math.floor(cy - 70));
+  const y1 = Math.min(IMAGE_H - 1, Math.ceil(cy + ry + 100));
   for (let y = y0; y <= y1; y += 1) {
     for (let x = x0; x <= x1; x += 1) {
-      if (y <= cy - 55 || x <= cx - 160 || x >= cx + rx + 20) continue;
+      // Scope lives in the lower-right of the opening.
+      if (y < cy - 50 && x < cx - 40) continue;
+      if (x < cx - 180) continue;
       const offset = (y * IMAGE_W + x) * 4;
       const red = pixels[offset];
       const green = pixels[offset + 1];
       const blue = pixels[offset + 2];
-      if (isBrass(red, green, blue, (red + green + blue) / 3)) brass[y * IMAGE_W + x] = 1;
+      const lum = (red + green + blue) / 3;
+      if (isTelescopePixel(red, green, blue, lum)) brass[y * IMAGE_W + x] = 1;
     }
   }
-  return dilateMask(brass, 12, x0, y0, x1, y1);
+  return dilateMask(brass, 8, x0, y0, x1, y1);
 }
 
 function paintDayDrift(
@@ -1635,26 +1725,27 @@ function paintDayDrift(
   opening: { cx: number; cy: number; rx: number; ry: number },
   metal: Uint8Array,
   normal: Normal,
+  windowMask: HTMLCanvasElement,
 ): PaintedDrift | null {
   const coef = solveNormal(normal);
   if (!coef) return null;
   const { cx, cy, rx, ry } = opening;
   const cover = emptyPlate();
   const sprite = emptyPlate();
-  const coverData = cover.data;
-  const spriteData = sprite.data;
   const strength = new Uint8Array(IMAGE_W * IMAGE_H);
-  const x0 = Math.max(0, Math.floor(cx - rx));
-  const x1 = Math.min(IMAGE_W - 1, Math.ceil(cx + rx));
-  const y0 = Math.max(0, Math.floor(cy - ry));
-  const y1 = Math.min(IMAGE_H - 1, Math.ceil(cy + ry));
+  const windowAlpha = readAlpha(windowMask);
+  const x0 = Math.max(0, Math.floor(cx - rx - 8));
+  const x1 = Math.min(IMAGE_W - 1, Math.ceil(cx + rx + 8));
+  const y0 = Math.max(0, Math.floor(cy - ry - 8));
+  const y1 = Math.min(IMAGE_H - 1, Math.ceil(cy + ry + 8));
+  const nearScope = dilateMask(metal, 18, x0, y0, x1, Math.min(IMAGE_H - 1, y1 + 40));
+
   for (let y = y0; y <= y1; y += 1) {
     for (let x = x0; x <= x1; x += 1) {
+      const index = y * IMAGE_W + x;
+      if (!windowAlpha[index] || nearScope[index]) continue;
       const nx = (x - cx) / rx;
       const ny = (y - cy) / ry;
-      if (nx * nx + ny * ny > 1) continue;
-      const index = y * IMAGE_W + x;
-      if (metal[index]) continue;
       const offset = index * 4;
       const red = pixels[offset];
       const green = pixels[offset + 1];
@@ -1664,97 +1755,85 @@ function paintDayDrift(
       const warm = red + 4 >= blue && green + 2 >= blue && lum > 168 && blue > 100;
       if (pale || !warm) continue;
       const fit = applyCoef(coef, [1, nx, ny, nx * nx, ny * ny, nx * ny]);
-      const alpha = Math.min(1, Math.max(0, (lum - (fit[0] + fit[1] + fit[2]) / 3 - 6) / 34));
-      if (alpha > 0.42) strength[index] = 1;
+      const alpha = Math.min(1, Math.max(0, (lum - (fit[0] + fit[1] + fit[2]) / 3 - 8) / 36));
+      if (alpha > 0.48) strength[index] = 1;
     }
   }
-  // A telescope glint is a thin bright line. Real cumulus survive a small erode.
-  const body = dilateMask(erodeMask(strength, 2, x0, y0, x1, y1), 14, x0, y0, x1, y1);
+  // Mild grow — large dilate was painting a grey cloud blob beside the telescope.
+  const body = dilateMask(erodeMask(strength, 2, x0, y0, x1, y1), 6, x0, y0, x1, y1);
   let clouds = 0;
   for (let y = y0; y <= y1; y += 1) {
     for (let x = x0; x <= x1; x += 1) {
+      const index = y * IMAGE_W + x;
+      const maskA = windowAlpha[index] / 255;
+      if (maskA <= 0.04 || nearScope[index]) continue;
       const nx = (x - cx) / rx;
       const ny = (y - cy) / ry;
-      if (nx * nx + ny * ny > 1) continue;
-      const index = y * IMAGE_W + x;
-      if (metal[index]) continue;
       const offset = index * 4;
       const red = pixels[offset];
       const green = pixels[offset + 1];
       const blue = pixels[offset + 2];
       const lum = (red + green + blue) / 3;
-      // Keep the painted dome and frame out of the clear-sky cover.
-      if (lum < 70 || (lum < 110 && blue < 90 && red < 90)) continue;
-      const rim = Math.sqrt(nx * nx + ny * ny);
-      if (rim > 0.965) continue;
+      if (lum < 80) continue;
       const fit = applyCoef(coef, [1, nx, ny, nx * nx, ny * ny, nx * ny]);
       const pale = blue > red + 18;
       const warm = red + 4 >= blue && green + 2 >= blue && lum > 168 && blue > 100;
-      const alpha = !pale && warm ? Math.min(1, Math.max(0, (lum - (fit[0] + fit[1] + fit[2]) / 3 - 6) / 34)) : 0;
-      const inCloud = body[index] === 1 && alpha > 0.04;
-      // Leave a thin glint where it was painted instead of letting it slide across the sky.
-      if (!inCloud && alpha > 0.35) continue;
-      // Only rebuild sky where painted clouds were lifted. Leave clear blue plate sky alone.
-      if (!inCloud && !warm) continue;
-      if (!inCloud && !body[index]) continue;
-      coverData[offset] = fit[0];
-      coverData[offset + 1] = fit[1];
-      coverData[offset + 2] = fit[2];
-      coverData[offset + 3] = Math.round((inCloud ? 1 : Math.min(1, alpha + 0.35)) * 255);
+      const alpha = !pale && warm ? Math.min(1, Math.max(0, (lum - (fit[0] + fit[1] + fit[2]) / 3 - 8) / 36)) : 0;
+      const inCloud = body[index] === 1 && alpha > 0.08;
       if (!inCloud) continue;
-      spriteData[offset] = red;
-      spriteData[offset + 1] = green;
-      spriteData[offset + 2] = blue;
-      spriteData[offset + 3] = Math.round(alpha * 255);
+      cover.data[offset] = fit[0];
+      cover.data[offset + 1] = fit[1];
+      cover.data[offset + 2] = fit[2];
+      cover.data[offset + 3] = Math.round(maskA * 255);
+      sprite.data[offset] = red;
+      sprite.data[offset + 1] = green;
+      sprite.data[offset + 2] = blue;
+      sprite.data[offset + 3] = Math.round(alpha * maskA * 255);
       clouds += 1;
     }
   }
-  if (clouds < 1500) return null;
-  return { cover: plateOf(cover), sprite: plateOf(sprite), kind: "day" };
+  if (clouds < 1200) return null;
+  return { cover: plateOf(cover), sprite: plateOf(sprite), window: windowMask, kind: "day" };
 }
 
 function paintSunsetDrift(
   pixels: Uint8ClampedArray,
   opening: { cx: number; cy: number; rx: number; ry: number },
   metal: Uint8Array,
+  windowMask: HTMLCanvasElement,
 ): PaintedDrift | null {
   const { cx, cy, rx, ry } = opening;
-  const x0 = Math.max(0, Math.floor(cx - rx));
-  const x1 = Math.min(IMAGE_W - 1, Math.ceil(cx + rx));
-  const y0 = Math.max(0, Math.floor(cy - ry));
-  const y1 = Math.min(IMAGE_H - 1, Math.ceil(cy + ry));
-  const sky = new Uint8Array(IMAGE_W * IMAGE_H);
+  const windowAlpha = readAlpha(windowMask);
+  const x0 = Math.max(0, Math.floor(cx - rx - 8));
+  const x1 = Math.min(IMAGE_W - 1, Math.ceil(cx + rx + 8));
+  const y0 = Math.max(0, Math.floor(cy - ry - 8));
+  const y1 = Math.min(IMAGE_H - 1, Math.ceil(cy + ry + 8));
+  const nearScope = dilateMask(metal, 22, x0, y0, x1, Math.min(IMAGE_H - 1, y1 + 50));
   const rowLum: number[][] = Array.from({ length: IMAGE_H }, () => []);
+
   for (let y = y0; y <= y1; y += 1) {
     for (let x = x0; x <= x1; x += 1) {
-      const nx = (x - cx) / rx;
-      const ny = (y - cy) / ry;
-      if (nx * nx + ny * ny > 1) continue;
       const index = y * IMAGE_W + x;
-      if (metal[index]) continue;
+      if (windowAlpha[index] < 20 || nearScope[index]) continue;
       const offset = index * 4;
-      const red = pixels[offset];
-      const green = pixels[offset + 1];
-      const blue = pixels[offset + 2];
-      if (red < 140 || green < 70) continue;
-      sky[index] = 1;
-      rowLum[y].push((red + green + blue) / 3);
+      rowLum[y].push((pixels[offset] + pixels[offset + 1] + pixels[offset + 2]) / 3);
     }
   }
+
   const row = new Float32Array(IMAGE_H * 3);
   const known = new Uint8Array(IMAGE_H);
   for (let y = y0; y <= y1; y += 1) {
     const samples = rowLum[y];
-    if (samples.length < 20) continue;
+    if (samples.length < 16) continue;
     const sorted = [...samples].sort((a, b) => a - b);
-    const limit = sorted[Math.max(0, Math.floor(sorted.length * 0.3))];
+    const limit = sorted[Math.max(0, Math.floor(sorted.length * 0.35))];
     let red = 0;
     let green = 0;
     let blue = 0;
     let count = 0;
     for (let x = x0; x <= x1; x += 1) {
       const index = y * IMAGE_W + x;
-      if (!sky[index]) continue;
+      if (windowAlpha[index] < 20 || nearScope[index]) continue;
       const offset = index * 4;
       const lum = (pixels[offset] + pixels[offset + 1] + pixels[offset + 2]) / 3;
       if (lum > limit + 0.5) continue;
@@ -1763,7 +1842,7 @@ function paintSunsetDrift(
       blue += pixels[offset + 2];
       count += 1;
     }
-    if (count < 10) continue;
+    if (count < 8) continue;
     row[y * 3] = red / count;
     row[y * 3 + 1] = green / count;
     row[y * 3 + 2] = blue / count;
@@ -1793,22 +1872,20 @@ function paintSunsetDrift(
     const smooth = smoothColumn(column, 22);
     for (let y = 0; y < IMAGE_H; y += 1) row[y * 3 + channel] = smooth[y];
   }
+
   const strength = new Uint8Array(IMAGE_W * IMAGE_H);
   for (let y = y0; y <= y1; y += 1) {
     const fitLum = (row[y * 3] + row[y * 3 + 1] + row[y * 3 + 2]) / 3;
     for (let x = x0; x <= x1; x += 1) {
       const index = y * IMAGE_W + x;
-      if (!sky[index]) continue;
+      if (windowAlpha[index] < 20 || nearScope[index]) continue;
       const offset = index * 4;
       const lum = (pixels[offset] + pixels[offset + 1] + pixels[offset + 2]) / 3;
       const alpha = Math.min(1, Math.max(0, (lum - fitLum - 10) / 14));
       if (alpha > 0.5) strength[index] = 1;
     }
   }
-  // Radius 2 drops the telescope's thin light streak. Wider sunset clouds survive, then grow back.
-  const body = dilateMask(erodeMask(strength, 2, x0, y0, x1, y1), 7, x0, y0, x1, y1);
-  // The painted lens flare hugs the brass. Keep it on the telescope instead of letting a copy slide across the sky.
-  const besideScope = dilateMask(metal, 28, x0, y0, x1, y1);
+  const body = dilateMask(erodeMask(strength, 2, x0, y0, x1, y1), 5, x0, y0, x1, y1);
   const cover = emptyPlate();
   const sprite = emptyPlate();
   let clouds = 0;
@@ -1816,41 +1893,63 @@ function paintSunsetDrift(
     const fitLum = (row[y * 3] + row[y * 3 + 1] + row[y * 3 + 2]) / 3;
     for (let x = x0; x <= x1; x += 1) {
       const index = y * IMAGE_W + x;
-      if (!sky[index]) continue;
-      const nx = (x - cx) / rx;
-      const ny = (y - cy) / ry;
-      if (nx * nx + ny * ny > 0.93) continue;
+      const maskA = windowAlpha[index] / 255;
+      if (maskA <= 0.04) continue;
       const offset = index * 4;
-      cover.data[offset] = Math.round(row[y * 3]);
-      cover.data[offset + 1] = Math.round(row[y * 3 + 1]);
-      cover.data[offset + 2] = Math.round(row[y * 3 + 2]);
-      cover.data[offset + 3] = 255;
-      if (!body[index] || besideScope[index]) continue;
+      // Soft-window sky fill — no hard oval stamp.
+      cover.data[offset] = Math.round(row[y * 3] || 180);
+      cover.data[offset + 1] = Math.round(row[y * 3 + 1] || 110);
+      cover.data[offset + 2] = Math.round(row[y * 3 + 2] || 120);
+      cover.data[offset + 3] = Math.round(maskA * 255);
+      if (!body[index] || nearScope[index]) continue;
       const lum = (pixels[offset] + pixels[offset + 1] + pixels[offset + 2]) / 3;
       const alpha = Math.min(1, Math.max(0, (lum - fitLum - 10) / 14));
       if (alpha <= 0.15) continue;
       sprite.data[offset] = pixels[offset];
       sprite.data[offset + 1] = pixels[offset + 1];
       sprite.data[offset + 2] = pixels[offset + 2];
-      sprite.data[offset + 3] = Math.round(alpha * 255);
+      sprite.data[offset + 3] = Math.round(alpha * maskA * 255);
       clouds += 1;
     }
   }
-  if (clouds < 800) return null;
-  return { cover: plateOf(cover), sprite: plateOf(sprite), kind: "sunset" };
+  if (clouds < 700) return null;
+  return { cover: plateOf(cover), sprite: plateOf(sprite), window: windowMask, kind: "sunset" };
 }
+
+let driftScratch: HTMLCanvasElement | null = null;
 
 function drawPaintedDrift(pen: CanvasRenderingContext2D, drift: PaintedDrift, time: number, pace: number, sky: SkyWeather) {
   // Clear keeps the painted plate as-is so the dome rim stays clean.
   if (sky === "clear") return;
-  pen.save();
-  pen.filter = "blur(0.55px)";
-  pen.drawImage(drift.cover, 0, 0);
-  pen.filter = "none";
+  if (!driftScratch) {
+    driftScratch = document.createElement("canvas");
+    driftScratch.width = IMAGE_W;
+    driftScratch.height = IMAGE_H;
+  }
+  const ink = driftScratch.getContext("2d");
+  if (!ink) return;
+  ink.setTransform(1, 0, 0, 1, 0, 0);
+  ink.globalAlpha = 1;
+  ink.globalCompositeOperation = "source-over";
+  ink.clearRect(0, 0, IMAGE_W, IMAGE_H);
+  ink.drawImage(drift.cover, 0, 0);
   const shift = pace > 0 ? ((time * 22 * pace) % IMAGE_W + IMAGE_W) % IMAGE_W : 0;
-  pen.drawImage(drift.sprite, shift, 0);
-  if (shift > 0) pen.drawImage(drift.sprite, shift - IMAGE_W, 0);
-  pen.restore();
+  ink.drawImage(drift.sprite, shift, 0);
+  if (shift > 0) ink.drawImage(drift.sprite, shift - IMAGE_W, 0);
+  // Clip every sky/cloud pixel to the soft arched window, never over the telescope.
+  ink.globalCompositeOperation = "destination-in";
+  ink.drawImage(drift.window, 0, 0);
+  ink.globalCompositeOperation = "source-over";
+  pen.drawImage(driftScratch, 0, 0);
+}
+
+function readAlpha(mask: HTMLCanvasElement) {
+  const alpha = new Uint8Array(IMAGE_W * IMAGE_H);
+  const pen = mask.getContext("2d", { willReadFrequently: true });
+  if (!pen) return alpha;
+  const data = pen.getImageData(0, 0, IMAGE_W, IMAGE_H).data;
+  for (let i = 0; i < alpha.length; i += 1) alpha[i] = data[i * 4 + 3];
+  return alpha;
 }
 
 function smoothColumn(values: Float32Array, radius: number) {
@@ -1876,6 +1975,14 @@ function smoothColumn(values: Float32Array, radius: number) {
 
 function isBrass(red: number, green: number, blue: number, lum: number) {
   return red > 120 && green > 70 && red > blue + 50 && green > blue + 20 && blue < 120 && lum > 40 && lum < 200 && red > green;
+}
+
+function isTelescopePixel(red: number, green: number, blue: number, lum: number) {
+  if (isBrass(red, green, blue, lum)) return true;
+  // Dark barrel metal and warm lens-flare highlights on the scope.
+  if (lum < 95 && red > green && red > blue && red > 35 && red > blue + 12) return true;
+  if (red > 155 && green > 95 && blue < 110 && red > blue + 35 && red >= green) return true;
+  return false;
 }
 
 function erodeMask(source: Uint8Array, radius: number, x0: number, y0: number, x1: number, y1: number) {
