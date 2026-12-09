@@ -3,6 +3,10 @@ import type { SkyWeather, TimeOfDay } from "@/lib/atmosphere";
 
 const IMAGE_W = 1280;
 const IMAGE_H = 720;
+/** Rain paints at half resolution, then upscales — fewer pixels, still soft. */
+const RAIN_SCALE = 0.5;
+const RAIN_W = Math.round(IMAGE_W * RAIN_SCALE);
+const RAIN_H = Math.round(IMAGE_H * RAIN_SCALE);
 
 /**
  * Openings in the day plate, in 1280×720 space.
@@ -35,6 +39,7 @@ type Box = readonly [number, number, number, number];
 
 export type ParisMasks = {
   outdoor: HTMLCanvasElement;
+  outdoorRain: HTMLCanvasElement;
   sky: HTMLCanvasElement;
   glass: HTMLCanvasElement;
   glassHits: Uint8Array;
@@ -50,7 +55,6 @@ type ParisDrop = {
   alpha: number;
   lean: number;
   gate: number;
-  bow: number;
   layer: 0 | 1 | 2;
 };
 
@@ -79,18 +83,15 @@ function isSky(red: number, green: number, blue: number) {
   const lum = (red + green + blue) / 3;
   if (blue > red + 6 && blue > 120 && green > 100) return true;
   if (lum > 200 && Math.abs(red - blue) < 35 && blue > red - 12) return true;
-  // Soft dusk and pink Paris skies still count as sky for the cloud cover.
   if (lum > 140 && blue > 90 && green > 90 && Math.max(red, green, blue) - Math.min(red, green, blue) < 90) return true;
   if (lum > 155 && red > 140 && blue > 120 && green > 110) return true;
   return false;
 }
 
-/** Cream window frames. Distant chimneys are greyer and stay in the rain. */
 function isFrameWood(red: number, green: number, blue: number) {
   return red > 188 && green > 165 && blue > 145 && blue < red - 16 && Math.abs(red - green) < 32;
 }
 
-/** Brown rails on the sashes only, so balcony stone is left alone. */
 function isMullion(x: number, red: number, green: number, blue: number) {
   const sash = (x >= 118 && x < 200) || (x >= 400 && x < 500) || (x >= 708 && x < 790);
   if (!sash) return false;
@@ -118,26 +119,31 @@ function erode(alpha: Uint8Array) {
   return next;
 }
 
-function maskCanvas(alpha: Uint8Array, blur = 0) {
+function maskCanvas(alpha: Uint8Array, blur = 0, width = IMAGE_W, height = IMAGE_H) {
   const canvas = document.createElement("canvas");
-  canvas.width = IMAGE_W;
-  canvas.height = IMAGE_H;
+  canvas.width = width;
+  canvas.height = height;
   const pen = canvas.getContext("2d");
   if (!pen) return canvas;
-  const image = pen.createImageData(IMAGE_W, IMAGE_H);
-  for (let index = 0; index < alpha.length; index += 1) {
-    if (!alpha[index]) continue;
-    const offset = index * 4;
-    image.data[offset] = 255;
-    image.data[offset + 1] = 255;
-    image.data[offset + 2] = 255;
-    image.data[offset + 3] = 255;
+  if (width === IMAGE_W && height === IMAGE_H) {
+    const image = pen.createImageData(IMAGE_W, IMAGE_H);
+    for (let index = 0; index < alpha.length; index += 1) {
+      if (!alpha[index]) continue;
+      const offset = index * 4;
+      image.data[offset] = 255;
+      image.data[offset + 1] = 255;
+      image.data[offset + 2] = 255;
+      image.data[offset + 3] = 255;
+    }
+    pen.putImageData(image, 0, 0);
+  } else {
+    const full = maskCanvas(alpha, 0);
+    pen.drawImage(full, 0, 0, width, height);
   }
-  pen.putImageData(image, 0, 0);
   if (blur <= 0) return canvas;
   const soft = document.createElement("canvas");
-  soft.width = IMAGE_W;
-  soft.height = IMAGE_H;
+  soft.width = width;
+  soft.height = height;
   const ink = soft.getContext("2d");
   if (!ink) return canvas;
   ink.filter = `blur(${blur}px)`;
@@ -173,7 +179,6 @@ export async function buildParisMasks(plateSrc = "/rooms/paris-apartment-day.jpg
       if (inBox(PARIS_SKY, x, y) && (isSky(red, green, blue) || isPaleGlass(red, green, blue))) sky[index] = 1;
       if (isLamp(x, y, red, green, blue) || isFrameWood(red, green, blue) || isMullion(x, red, green, blue)) continue;
       if (!inBox(PARIS_VIEWS, x, y)) continue;
-      // Keep cream frames and balcony iron out of the rain.
       if (red > 170 && green > 150 && blue > 130 && Math.abs(red - green) < 28) continue;
       if (Math.max(red, green, blue) < 55 && y > 280) continue;
       outdoor[index] = 1;
@@ -181,9 +186,12 @@ export async function buildParisMasks(plateSrc = "/rooms/paris-apartment-day.jpg
     }
   }
   const glassHits = erode(glass);
+  const outdoorMask = erode(outdoor);
   return {
-    outdoor: maskCanvas(erode(outdoor)),
-    sky: maskCanvas(erode(sky), 0.8),
+    outdoor: maskCanvas(outdoorMask),
+    outdoorRain: maskCanvas(outdoorMask, 0.6, RAIN_W, RAIN_H),
+    // Soft sky edge so painted clouds fade instead of clipping hard against the frame.
+    sky: maskCanvas(erode(sky), 2.4),
     glass: maskCanvas(glassHits),
     glassHits,
   };
@@ -207,34 +215,34 @@ function seedDrops(): ParisDrop[] {
     for (let i = 0; i < count; i += 1) {
       const far = layer === 0;
       const near = layer === 2;
-      const wind = far ? 0.09 : near ? 0.2 : 0.14;
+      const wind = far ? 0.1 : near ? 0.18 : 0.14;
       const box = pickView();
       const [x0, y0, x1, y1] = PARIS_VIEWS[box];
       drops.push({
         box,
         x: x0 + Math.random() * (x1 - x0),
         y: y0 + Math.random() * (y1 - y0),
-        speed: far ? 160 + Math.random() * 70 : near ? 360 + Math.random() * 110 : 240 + Math.random() * 80,
-        length: far ? 28 + Math.random() * 20 : near ? 64 + Math.random() * 34 : 42 + Math.random() * 24,
-        width: far ? 0.85 + Math.random() * 0.3 : near ? 1.45 + Math.random() * 0.55 : 1.1 + Math.random() * 0.4,
-        alpha: far ? 0.18 + Math.random() * 0.08 : near ? 0.34 + Math.random() * 0.1 : 0.26 + Math.random() * 0.09,
-        lean: wind + (Math.random() - 0.5) * 0.07,
+        speed: far ? 150 + Math.random() * 60 : near ? 320 + Math.random() * 90 : 220 + Math.random() * 70,
+        length: far ? 18 + Math.random() * 14 : near ? 42 + Math.random() * 22 : 28 + Math.random() * 16,
+        width: far ? 0.55 + Math.random() * 0.25 : near ? 1.15 + Math.random() * 0.4 : 0.8 + Math.random() * 0.3,
+        alpha: far ? 0.12 + Math.random() * 0.08 : near ? 0.28 + Math.random() * 0.1 : 0.18 + Math.random() * 0.08,
+        lean: wind + (Math.random() - 0.5) * 0.05,
         gate: Math.random(),
-        bow: (Math.random() - 0.5) * (far ? 1.4 : 3.4),
         layer,
       });
     }
   };
-  add(640, 0);
-  add(280, 1);
-  add(84, 2);
+  // Cap: layered look without hundreds of strokes per frame.
+  add(42, 0);
+  add(26, 1);
+  add(12, 2);
   return drops;
 }
 
 function seedBeads(hits: Uint8Array): ParisBead[] {
   const beads: ParisBead[] = [];
   let guard = 0;
-  while (beads.length < 26 && guard < 700) {
+  while (beads.length < 12 && guard < 500) {
     guard += 1;
     const box = PARIS_GLASS[Math.floor(Math.random() * PARIS_GLASS.length)];
     const x = Math.floor(box[0] + Math.random() * (box[2] - box[0]));
@@ -243,8 +251,8 @@ function seedBeads(hits: Uint8Array): ParisBead[] {
     beads.push({
       x,
       y,
-      speed: 14 + Math.random() * 20,
-      size: 1.8 + Math.random() * 1.5,
+      speed: 14 + Math.random() * 18,
+      size: 1.6 + Math.random() * 1.2,
       sway: Math.random() * Math.PI * 2,
       gate: Math.random(),
     });
@@ -254,10 +262,12 @@ function seedBeads(hits: Uint8Array): ParisBead[] {
 
 type PaintedLayer = {
   image: HTMLImageElement;
+  soft: HTMLCanvasElement | null;
   speed: number;
   /** Where this copy sits in the loop, so a second pass of the same clouds is not stacked on the first. */
   phase: number;
   heavyOnly: boolean;
+  scale: number;
 };
 
 type PaintedSky = {
@@ -266,6 +276,7 @@ type PaintedSky = {
 };
 
 const paintedSkies: Partial<Record<TimeOfDay, PaintedSky>> = {};
+const softCloudCache = new Map<string, HTMLCanvasElement | null>();
 
 function loadImage(src: string) {
   const image = new Image();
@@ -273,10 +284,29 @@ function loadImage(src: string) {
   return image;
 }
 
+function softCloudPlate(image: HTMLImageElement) {
+  const cached = softCloudCache.get(image.src);
+  if (cached !== undefined) return cached;
+  if (!image.complete || image.naturalWidth <= 0) return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = IMAGE_W;
+  canvas.height = IMAGE_H;
+  const pen = canvas.getContext("2d");
+  if (!pen) {
+    softCloudCache.set(image.src, null);
+    return null;
+  }
+  // Soft painterly edge once, not every frame.
+  pen.filter = "blur(1.8px)";
+  pen.drawImage(image, 0, 0, IMAGE_W, IMAGE_H);
+  pen.filter = "none";
+  softCloudCache.set(image.src, canvas);
+  return canvas;
+}
+
 /**
- * Cloud paint cut from the plates. Far and mid are the higher, smaller masses
- * (Less Cloudy). Near is the large low masses, and Very Cloudy sends a second
- * copy of those across the same sky.
+ * Cloud paint cut from the plates. Speeds stay exactly as before.
+ * Far / mid / near + a second near pass for depth.
  */
 function paintedSky(time: TimeOfDay): PaintedSky {
   const cached = paintedSkies[time];
@@ -288,10 +318,10 @@ function paintedSky(time: TimeOfDay): PaintedSky {
   const sky: PaintedSky = {
     cover: time === "night" ? null : loadImage(`${folder}/${time}-sky.png`),
     layers: [
-      { image: far, speed: 4.4, phase: 0, heavyOnly: false },
-      { image: mid, speed: 6.6, phase: 0.17, heavyOnly: true },
-      { image: near, speed: 10.6, phase: 0, heavyOnly: true },
-      { image: near, speed: 8.2, phase: 0.46, heavyOnly: true },
+      { image: far, soft: null, speed: 4.4, phase: 0, heavyOnly: false, scale: 1.02 },
+      { image: mid, soft: null, speed: 6.6, phase: 0.17, heavyOnly: true, scale: 1.05 },
+      { image: near, soft: null, speed: 10.6, phase: 0, heavyOnly: true, scale: 1.08 },
+      { image: near, soft: null, speed: 8.2, phase: 0.46, heavyOnly: true, scale: 1.04 },
     ],
   };
   paintedSkies[time] = sky;
@@ -313,13 +343,14 @@ export function createParisLife(masks: ParisMasks): ParisLife {
 
 const scratch: HTMLCanvasElement[] = [];
 let scratchUsed = 0;
+let rainScratch: HTMLCanvasElement | null = null;
 
-function leaseLayer() {
+function leaseLayer(width = IMAGE_W, height = IMAGE_H) {
   const layer = scratch[scratchUsed] ?? document.createElement("canvas");
-  if (!scratch[scratchUsed]) {
-    layer.width = IMAGE_W;
-    layer.height = IMAGE_H;
-    scratch[scratchUsed] = layer;
+  if (!scratch[scratchUsed]) scratch[scratchUsed] = layer;
+  if (layer.width !== width || layer.height !== height) {
+    layer.width = width;
+    layer.height = height;
   }
   scratchUsed += 1;
   const pen = layer.getContext("2d");
@@ -328,7 +359,23 @@ function leaseLayer() {
   pen.globalAlpha = 1;
   pen.globalCompositeOperation = "source-over";
   pen.filter = "none";
-  pen.clearRect(0, 0, IMAGE_W, IMAGE_H);
+  pen.clearRect(0, 0, width, height);
+  return pen;
+}
+
+function rainLayer() {
+  if (!rainScratch) {
+    rainScratch = document.createElement("canvas");
+    rainScratch.width = RAIN_W;
+    rainScratch.height = RAIN_H;
+  }
+  const pen = rainScratch.getContext("2d");
+  if (!pen) return null;
+  pen.setTransform(1, 0, 0, 1, 0, 0);
+  pen.globalAlpha = 1;
+  pen.globalCompositeOperation = "source-over";
+  pen.filter = "none";
+  pen.clearRect(0, 0, RAIN_W, RAIN_H);
   return pen;
 }
 
@@ -336,13 +383,10 @@ function blitMasked(
   pen: CanvasRenderingContext2D,
   mask: HTMLCanvasElement,
   paint: (ink: CanvasRenderingContext2D) => void,
-  blur = 0,
 ) {
   const ink = leaseLayer();
   if (!ink) return;
-  if (blur > 0) ink.filter = `blur(${blur}px)`;
   paint(ink);
-  ink.filter = "none";
   ink.globalAlpha = 1;
   ink.globalCompositeOperation = "destination-in";
   ink.drawImage(mask, 0, 0);
@@ -352,9 +396,9 @@ function blitMasked(
 
 function dropVisible(drop: ParisDrop, heavy: boolean) {
   if (heavy) return true;
-  if (drop.layer === 2) return drop.gate < 0.34;
-  if (drop.layer === 1) return drop.gate < 0.5;
-  return drop.gate < 0.7;
+  if (drop.layer === 2) return drop.gate < 0.28;
+  if (drop.layer === 1) return drop.gate < 0.42;
+  return drop.gate < 0.55;
 }
 
 function recycleDrop(drop: ParisDrop) {
@@ -365,15 +409,21 @@ function recycleDrop(drop: ParisDrop) {
 }
 
 function rainInk(time: TimeOfDay) {
-  if (time === "day") return "36, 52, 68";
-  if (time === "sunset") return "72, 50, 64";
-  return "168, 188, 206";
+  if (time === "day") return "48, 64, 82";
+  if (time === "sunset") return "78, 56, 70";
+  return "176, 194, 214";
+}
+
+function skyTint(time: TimeOfDay) {
+  if (time === "day") return "186, 208, 228";
+  if (time === "sunset") return "232, 176, 154";
+  return "92, 112, 148";
 }
 
 function alphaCap(time: TimeOfDay) {
-  if (time === "night") return 0.32;
-  if (time === "sunset") return 0.46;
-  return 0.5;
+  if (time === "night") return 0.3;
+  if (time === "sunset") return 0.42;
+  return 0.46;
 }
 
 export function drawParisWeather(
@@ -395,15 +445,52 @@ export function drawParisWeather(
   }
 }
 
-function drawWrapped(ink: CanvasRenderingContext2D, image: HTMLImageElement, shift: number, bob: number, scale: number) {
+function drawWrapped(
+  ink: CanvasRenderingContext2D,
+  plate: CanvasImageSource,
+  shift: number,
+  bob: number,
+  scale: number,
+  alpha: number,
+) {
   ink.save();
+  ink.globalAlpha = alpha;
   ink.translate(IMAGE_W / 2, IMAGE_H / 2);
   ink.scale(scale, scale);
   ink.translate(-IMAGE_W / 2, -IMAGE_H / 2 + bob);
   const x = ((shift % IMAGE_W) + IMAGE_W) % IMAGE_W;
-  ink.drawImage(image, x, 0, IMAGE_W, IMAGE_H);
-  ink.drawImage(image, x - IMAGE_W, 0, IMAGE_W, IMAGE_H);
+  // Soft seam: both copies with a slight alpha so the wrap never pops hard.
+  ink.drawImage(plate, x, 0, IMAGE_W, IMAGE_H);
+  ink.globalAlpha = alpha * 0.92;
+  ink.drawImage(plate, x - IMAGE_W, 0, IMAGE_W, IMAGE_H);
   ink.restore();
+}
+
+function drawSoftPuffs(
+  ink: CanvasRenderingContext2D,
+  clock: number,
+  speed: number,
+  phase: number,
+  tint: string,
+  alpha: number,
+  count: number,
+) {
+  const shift = clock * speed + phase * IMAGE_W;
+  for (let i = 0; i < count; i += 1) {
+    const seed = phase * 17 + i * 1.7;
+    const baseX = ((shift * (0.55 + i * 0.08) + seed * 90) % (IMAGE_W + 220)) - 110;
+    const y = 40 + ((seed * 53) % 180);
+    const rx = 70 + ((seed * 29) % 90);
+    const ry = 24 + ((seed * 17) % 28);
+    const puff = ink.createRadialGradient(baseX, y, 4, baseX, y, rx);
+    puff.addColorStop(0, `rgba(${tint}, ${(alpha * 0.55).toFixed(3)})`);
+    puff.addColorStop(0.45, `rgba(${tint}, ${(alpha * 0.22).toFixed(3)})`);
+    puff.addColorStop(1, `rgba(${tint}, 0)`);
+    ink.fillStyle = puff;
+    ink.beginPath();
+    ink.ellipse(baseX, y, rx, ry, 0, 0, Math.PI * 2);
+    ink.fill();
+  }
 }
 
 function drawParisClouds(
@@ -416,23 +503,48 @@ function drawParisClouds(
   const art = paintedSky(time);
   const ready = artReady(art.cover) && art.layers.every((layer) => artReady(layer.image));
   if (!ready) return;
+  for (const layer of art.layers) {
+    if (!layer.soft) layer.soft = softCloudPlate(layer.image);
+  }
   life.cloudTime += dt;
   const clock = life.cloudTime;
   const heavy = amount > 0.7;
+  const tint = skyTint(time);
   blitMasked(pen, life.masks.sky, (ink) => {
-    // Opaque paint where the original clouds were, so those shapes are no longer part of the still plate.
-    if (art.cover) ink.drawImage(art.cover, 0, 0, IMAGE_W, IMAGE_H);
-    if (amount <= 0) return;
+    if (art.cover) {
+      ink.globalAlpha = 1;
+      ink.drawImage(art.cover, 0, 0, IMAGE_W, IMAGE_H);
+    }
+    if (amount <= 0) {
+      // Clear still softens plate cloud edges into the sky wash.
+      ink.globalCompositeOperation = "source-atop";
+      ink.fillStyle = `rgba(${tint}, 0.08)`;
+      ink.fillRect(0, 0, IMAGE_W, IMAGE_H);
+      ink.globalCompositeOperation = "source-over";
+      return;
+    }
+
     const ordered = [...art.layers].sort((a, b) => a.speed - b.speed);
     for (const layer of ordered) {
       if (layer.heavyOnly && !heavy) continue;
+      // Keep the previous movement multipliers so speed feels unchanged.
       const speed = layer.speed * (heavy ? 1.05 : 0.86);
       const shift = clock * speed + layer.phase * IMAGE_W;
       const bob = Math.sin(clock * 0.11 + layer.speed) * 1.7;
-      const scale = 1 + Math.sin(clock * 0.07 + layer.phase * 6) * 0.02;
-      drawWrapped(ink, layer.image, shift, bob, scale);
+      const breathe = 1 + Math.sin(clock * 0.07 + layer.phase * 6) * 0.02;
+      const plate = layer.soft ?? layer.image;
+      const layerAlpha = heavy ? (layer.heavyOnly ? 0.82 : 0.7) : 0.58;
+      drawWrapped(ink, plate, shift, bob, layer.scale * breathe, layerAlpha);
+      // Soft painterly depth on top of the cutouts, same travel speed.
+      drawSoftPuffs(ink, clock, speed, layer.phase, tint, heavy ? 0.16 : 0.1, heavy ? 3 : 2);
     }
-  }, amount <= 0 ? 0.45 : 0);
+
+    // Blend with sky color so masses read as paint, not stickers.
+    ink.globalCompositeOperation = "source-atop";
+    ink.fillStyle = `rgba(${tint}, ${heavy ? 0.14 : 0.1})`;
+    ink.fillRect(0, 0, IMAGE_W, IMAGE_H);
+    ink.globalCompositeOperation = "source-over";
+  });
 }
 
 function drawParisRain(
@@ -444,56 +556,70 @@ function drawParisRain(
   seconds: number,
 ) {
   const heavy = amount > 0.7;
-  const gust = Math.sin(seconds * 0.21) * (heavy ? 0.04 : 0.014);
+  const gust = Math.sin(seconds * 0.21) * (heavy ? 0.035 : 0.012);
   const rgb = rainInk(time);
   const cap = alphaCap(time);
-  blitMasked(pen, life.masks.outdoor, (ink) => {
-    ink.lineCap = "round";
-    ink.lineJoin = "round";
-    for (const drop of life.drops) {
-      if (!dropVisible(drop, heavy)) continue;
-      const speed = drop.speed * (heavy ? 1.4 : 0.78);
-      const lean = drop.lean * (heavy ? 1.35 : 0.88) + gust;
-      drop.y += speed * dt;
-      drop.x += speed * dt * lean;
-      const [left, , right, floor] = PARIS_VIEWS[drop.box];
-      if (drop.y > floor + 8 || drop.x < left - 28 || drop.x > right + 28) recycleDrop(drop);
-      const len = drop.length * (heavy ? 1.28 : 0.84);
-      const depth = drop.layer === 0 ? 0.55 : drop.layer === 2 ? 1 : 0.78;
-      const alpha = Math.min(cap, drop.alpha * depth * (heavy ? 1.12 : 0.92));
-      const x1 = drop.x;
-      const y1 = drop.y;
-      const x0 = x1 - lean * len;
-      const y0 = y1 - len;
-      const shade = ink.createLinearGradient(x0, y0, x1, y1);
-      shade.addColorStop(0, `rgba(${rgb}, 0)`);
-      shade.addColorStop(0.16, `rgba(${rgb}, ${(alpha * 0.5).toFixed(3)})`);
-      shade.addColorStop(0.48, `rgba(${rgb}, ${alpha.toFixed(3)})`);
-      shade.addColorStop(0.84, `rgba(${rgb}, ${(alpha * 0.72).toFixed(3)})`);
-      shade.addColorStop(1, `rgba(${rgb}, ${(alpha * 0.16).toFixed(3)})`);
-      ink.strokeStyle = shade;
-      ink.lineWidth = drop.width * (heavy ? 1.12 : 0.92);
-      ink.beginPath();
-      ink.moveTo(x0, y0);
-      ink.quadraticCurveTo((x0 + x1) / 2 + drop.bow, (y0 + y1) / 2, x1, y1);
-      ink.stroke();
-      if (drop.layer === 2) {
-        ink.fillStyle = `rgba(${rgb}, ${(alpha * 0.45).toFixed(3)})`;
-        ink.beginPath();
-        ink.arc(x1, y1, drop.width * 0.42, 0, Math.PI * 2);
-        ink.fill();
-      }
-    }
-  }, heavy ? 0.2 : 0.35);
+  const ink = rainLayer();
+  if (!ink) return;
+
+  // Light rain mist — one soft wash, not extra drop geometry.
+  if (!heavy) {
+    const mist = ink.createLinearGradient(0, 0, 0, RAIN_H * 0.7);
+    mist.addColorStop(0, `rgba(${rgb}, 0.05)`);
+    mist.addColorStop(0.55, `rgba(${rgb}, 0.03)`);
+    mist.addColorStop(1, `rgba(${rgb}, 0)`);
+    ink.fillStyle = mist;
+    ink.fillRect(0, 0, RAIN_W, RAIN_H * 0.75);
+  } else {
+    ink.fillStyle = `rgba(${rgb}, 0.045)`;
+    ink.fillRect(0, 0, RAIN_W, RAIN_H * 0.55);
+  }
+
+  ink.lineCap = "round";
+  // One style per depth layer — no per-drop gradients.
+  const styles = [
+    { alpha: 0.55, width: 0.7 },
+    { alpha: 0.78, width: 0.95 },
+    { alpha: 1, width: 1.15 },
+  ] as const;
+
+  for (const drop of life.drops) {
+    if (!dropVisible(drop, heavy)) continue;
+    const speed = drop.speed * (heavy ? 1.45 : 0.72);
+    const lean = drop.lean * (heavy ? 1.3 : 0.9) + gust;
+    drop.y += speed * dt;
+    drop.x += speed * dt * lean;
+    const [left, , right, floor] = PARIS_VIEWS[drop.box];
+    if (drop.y > floor + 8 || drop.x < left - 28 || drop.x > right + 28) recycleDrop(drop);
+
+    const style = styles[drop.layer];
+    const len = drop.length * (heavy ? 1.2 : 0.78);
+    const alpha = Math.min(cap, drop.alpha * style.alpha * (heavy ? 1.05 : 0.85));
+    const x1 = drop.x * RAIN_SCALE;
+    const y1 = drop.y * RAIN_SCALE;
+    const x0 = x1 - lean * len * RAIN_SCALE;
+    const y0 = y1 - len * RAIN_SCALE;
+    ink.strokeStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
+    ink.lineWidth = Math.max(0.35, drop.width * style.width * (heavy ? 1.05 : 0.85) * RAIN_SCALE);
+    ink.beginPath();
+    ink.moveTo(x0, y0);
+    ink.lineTo(x1, y1);
+    ink.stroke();
+  }
+
+  ink.globalCompositeOperation = "destination-in";
+  ink.drawImage(life.masks.outdoorRain, 0, 0);
+  ink.globalCompositeOperation = "source-over";
+  pen.drawImage(ink.canvas, 0, 0, IMAGE_W, IMAGE_H);
 }
 
 function drawParisBeads(pen: CanvasRenderingContext2D, life: ParisLife, dt: number, amount: number, time: TimeOfDay) {
   const heavy = amount > 0.7;
   blitMasked(pen, life.masks.glass, (ink) => {
     for (const bead of life.beads) {
-      if (!heavy && bead.gate > 0.55) continue;
-      bead.y += bead.speed * dt * (heavy ? 1.3 : 0.72);
-      bead.x += Math.sin(bead.y * 0.045 + bead.sway) * 7 * dt;
+      if (!heavy && bead.gate > 0.45) continue;
+      bead.y += bead.speed * dt * (heavy ? 1.25 : 0.7);
+      bead.x += Math.sin(bead.y * 0.045 + bead.sway) * 6 * dt;
       const box = PARIS_GLASS.find((item) => bead.x >= item[0] - 10 && bead.x <= item[2] + 10) ?? PARIS_GLASS[0];
       if (bead.y > box[3] || bead.x < box[0] - 8 || bead.x > box[2] + 8) {
         bead.y = box[1] + Math.random() * 10;
@@ -503,7 +629,7 @@ function drawParisBeads(pen: CanvasRenderingContext2D, life: ParisLife, dt: numb
       const iy = Math.max(0, Math.min(IMAGE_H - 1, Math.round(bead.y)));
       if (!life.masks.glassHits[iy * IMAGE_W + ix]) continue;
       const lean = Math.sin(bead.sway + bead.y * 0.02) * bead.size * 0.18;
-      drawGlassDrop(ink, bead.x, bead.y, bead.size * (heavy ? 0.95 : 0.78), bead.size * 2.6, time === "day" ? 0.62 : 0.5, lean);
+      drawGlassDrop(ink, bead.x, bead.y, bead.size * (heavy ? 0.9 : 0.72), bead.size * 2.2, time === "day" ? 0.55 : 0.45, lean);
     }
   });
 }

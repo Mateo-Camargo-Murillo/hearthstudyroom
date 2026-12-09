@@ -201,6 +201,11 @@ export function ExteriorWeather({
 
     const tick = (now: number) => {
       if (stopped) return;
+      handle = requestAnimationFrame(tick);
+      if (document.visibilityState === "hidden") {
+        last = now;
+        return;
+      }
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const mode = motionRef.current;
@@ -263,7 +268,6 @@ export function ExteriorWeather({
         view.drawImage(exterior, 0, 0);
         view.globalCompositeOperation = "source-over";
       }
-      handle = requestAnimationFrame(tick);
     };
     handle = requestAnimationFrame(tick);
     return () => {
