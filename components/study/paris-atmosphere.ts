@@ -3,10 +3,9 @@ import type { SkyWeather, TimeOfDay } from "@/lib/atmosphere";
 
 const IMAGE_W = 1280;
 const IMAGE_H = 720;
-/** Rain paints at half resolution, then upscales — fewer pixels, still soft. */
-const RAIN_SCALE = 0.5;
-const RAIN_W = Math.round(IMAGE_W * RAIN_SCALE);
-const RAIN_H = Math.round(IMAGE_H * RAIN_SCALE);
+/** Canonical streak plate height used by the cached soft dashes. */
+const STREAK_LEN = 96;
+const STREAK_PAD = 12;
 
 /**
  * Openings in the day plate, in 1280×720 space.
@@ -39,7 +38,6 @@ type Box = readonly [number, number, number, number];
 
 export type ParisMasks = {
   outdoor: HTMLCanvasElement;
-  outdoorRain: HTMLCanvasElement;
   sky: HTMLCanvasElement;
   glass: HTMLCanvasElement;
   glassHits: Uint8Array;
@@ -55,6 +53,7 @@ type ParisDrop = {
   alpha: number;
   lean: number;
   gate: number;
+  bow: number;
   layer: 0 | 1 | 2;
 };
 
@@ -119,31 +118,26 @@ function erode(alpha: Uint8Array) {
   return next;
 }
 
-function maskCanvas(alpha: Uint8Array, blur = 0, width = IMAGE_W, height = IMAGE_H) {
+function maskCanvas(alpha: Uint8Array, blur = 0) {
   const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = IMAGE_W;
+  canvas.height = IMAGE_H;
   const pen = canvas.getContext("2d");
   if (!pen) return canvas;
-  if (width === IMAGE_W && height === IMAGE_H) {
-    const image = pen.createImageData(IMAGE_W, IMAGE_H);
-    for (let index = 0; index < alpha.length; index += 1) {
-      if (!alpha[index]) continue;
-      const offset = index * 4;
-      image.data[offset] = 255;
-      image.data[offset + 1] = 255;
-      image.data[offset + 2] = 255;
-      image.data[offset + 3] = 255;
-    }
-    pen.putImageData(image, 0, 0);
-  } else {
-    const full = maskCanvas(alpha, 0);
-    pen.drawImage(full, 0, 0, width, height);
+  const image = pen.createImageData(IMAGE_W, IMAGE_H);
+  for (let index = 0; index < alpha.length; index += 1) {
+    if (!alpha[index]) continue;
+    const offset = index * 4;
+    image.data[offset] = 255;
+    image.data[offset + 1] = 255;
+    image.data[offset + 2] = 255;
+    image.data[offset + 3] = 255;
   }
+  pen.putImageData(image, 0, 0);
   if (blur <= 0) return canvas;
   const soft = document.createElement("canvas");
-  soft.width = width;
-  soft.height = height;
+  soft.width = IMAGE_W;
+  soft.height = IMAGE_H;
   const ink = soft.getContext("2d");
   if (!ink) return canvas;
   ink.filter = `blur(${blur}px)`;
@@ -186,10 +180,8 @@ export async function buildParisMasks(plateSrc = "/rooms/paris-apartment-day.jpg
     }
   }
   const glassHits = erode(glass);
-  const outdoorMask = erode(outdoor);
   return {
-    outdoor: maskCanvas(outdoorMask),
-    outdoorRain: maskCanvas(outdoorMask, 0.6, RAIN_W, RAIN_H),
+    outdoor: maskCanvas(erode(outdoor)),
     // Soft sky edge so painted clouds fade instead of clipping hard against the frame.
     sky: maskCanvas(erode(sky), 2.4),
     glass: maskCanvas(glassHits),
@@ -215,34 +207,34 @@ function seedDrops(): ParisDrop[] {
     for (let i = 0; i < count; i += 1) {
       const far = layer === 0;
       const near = layer === 2;
-      const wind = far ? 0.1 : near ? 0.18 : 0.14;
+      const wind = far ? 0.09 : near ? 0.2 : 0.14;
       const box = pickView();
       const [x0, y0, x1, y1] = PARIS_VIEWS[box];
       drops.push({
         box,
         x: x0 + Math.random() * (x1 - x0),
         y: y0 + Math.random() * (y1 - y0),
-        speed: far ? 150 + Math.random() * 60 : near ? 320 + Math.random() * 90 : 220 + Math.random() * 70,
-        length: far ? 18 + Math.random() * 14 : near ? 42 + Math.random() * 22 : 28 + Math.random() * 16,
-        width: far ? 0.55 + Math.random() * 0.25 : near ? 1.15 + Math.random() * 0.4 : 0.8 + Math.random() * 0.3,
-        alpha: far ? 0.12 + Math.random() * 0.08 : near ? 0.28 + Math.random() * 0.1 : 0.18 + Math.random() * 0.08,
-        lean: wind + (Math.random() - 0.5) * 0.05,
+        speed: far ? 160 + Math.random() * 70 : near ? 360 + Math.random() * 110 : 240 + Math.random() * 80,
+        length: far ? 28 + Math.random() * 20 : near ? 64 + Math.random() * 34 : 42 + Math.random() * 24,
+        width: far ? 0.85 + Math.random() * 0.3 : near ? 1.45 + Math.random() * 0.55 : 1.1 + Math.random() * 0.4,
+        alpha: far ? 0.18 + Math.random() * 0.08 : near ? 0.34 + Math.random() * 0.1 : 0.26 + Math.random() * 0.09,
+        lean: wind + (Math.random() - 0.5) * 0.07,
         gate: Math.random(),
+        bow: (Math.random() - 0.5) * (far ? 1.4 : 3.4),
         layer,
       });
     }
   };
-  // Cap: layered look without hundreds of strokes per frame.
-  add(42, 0);
-  add(26, 1);
-  add(12, 2);
+  add(640, 0);
+  add(280, 1);
+  add(84, 2);
   return drops;
 }
 
 function seedBeads(hits: Uint8Array): ParisBead[] {
   const beads: ParisBead[] = [];
   let guard = 0;
-  while (beads.length < 12 && guard < 500) {
+  while (beads.length < 26 && guard < 700) {
     guard += 1;
     const box = PARIS_GLASS[Math.floor(Math.random() * PARIS_GLASS.length)];
     const x = Math.floor(box[0] + Math.random() * (box[2] - box[0]));
@@ -251,8 +243,8 @@ function seedBeads(hits: Uint8Array): ParisBead[] {
     beads.push({
       x,
       y,
-      speed: 14 + Math.random() * 18,
-      size: 1.6 + Math.random() * 1.2,
+      speed: 14 + Math.random() * 20,
+      size: 1.8 + Math.random() * 1.5,
       sway: Math.random() * Math.PI * 2,
       gate: Math.random(),
     });
@@ -343,14 +335,15 @@ export function createParisLife(masks: ParisMasks): ParisLife {
 
 const scratch: HTMLCanvasElement[] = [];
 let scratchUsed = 0;
-let rainScratch: HTMLCanvasElement | null = null;
+const streakCache = new Map<string, HTMLCanvasElement>();
+const tipCache = new Map<string, HTMLCanvasElement>();
 
-function leaseLayer(width = IMAGE_W, height = IMAGE_H) {
+function leaseLayer() {
   const layer = scratch[scratchUsed] ?? document.createElement("canvas");
   if (!scratch[scratchUsed]) scratch[scratchUsed] = layer;
-  if (layer.width !== width || layer.height !== height) {
-    layer.width = width;
-    layer.height = height;
+  if (layer.width !== IMAGE_W || layer.height !== IMAGE_H) {
+    layer.width = IMAGE_W;
+    layer.height = IMAGE_H;
   }
   scratchUsed += 1;
   const pen = layer.getContext("2d");
@@ -359,23 +352,7 @@ function leaseLayer(width = IMAGE_W, height = IMAGE_H) {
   pen.globalAlpha = 1;
   pen.globalCompositeOperation = "source-over";
   pen.filter = "none";
-  pen.clearRect(0, 0, width, height);
-  return pen;
-}
-
-function rainLayer() {
-  if (!rainScratch) {
-    rainScratch = document.createElement("canvas");
-    rainScratch.width = RAIN_W;
-    rainScratch.height = RAIN_H;
-  }
-  const pen = rainScratch.getContext("2d");
-  if (!pen) return null;
-  pen.setTransform(1, 0, 0, 1, 0, 0);
-  pen.globalAlpha = 1;
-  pen.globalCompositeOperation = "source-over";
-  pen.filter = "none";
-  pen.clearRect(0, 0, RAIN_W, RAIN_H);
+  pen.clearRect(0, 0, IMAGE_W, IMAGE_H);
   return pen;
 }
 
@@ -396,9 +373,9 @@ function blitMasked(
 
 function dropVisible(drop: ParisDrop, heavy: boolean) {
   if (heavy) return true;
-  if (drop.layer === 2) return drop.gate < 0.28;
-  if (drop.layer === 1) return drop.gate < 0.42;
-  return drop.gate < 0.55;
+  if (drop.layer === 2) return drop.gate < 0.34;
+  if (drop.layer === 1) return drop.gate < 0.5;
+  return drop.gate < 0.7;
 }
 
 function recycleDrop(drop: ParisDrop) {
@@ -409,9 +386,9 @@ function recycleDrop(drop: ParisDrop) {
 }
 
 function rainInk(time: TimeOfDay) {
-  if (time === "day") return "48, 64, 82";
-  if (time === "sunset") return "78, 56, 70";
-  return "176, 194, 214";
+  if (time === "day") return "36, 52, 68";
+  if (time === "sunset") return "72, 50, 64";
+  return "168, 188, 206";
 }
 
 function skyTint(time: TimeOfDay) {
@@ -421,9 +398,65 @@ function skyTint(time: TimeOfDay) {
 }
 
 function alphaCap(time: TimeOfDay) {
-  if (time === "night") return 0.3;
-  if (time === "sunset") return 0.42;
-  return 0.46;
+  if (time === "night") return 0.32;
+  if (time === "sunset") return 0.46;
+  return 0.5;
+}
+
+/**
+ * Bake the soft tapered dash once per time-of-day. Stamping drawImage is far
+ * cheaper than createLinearGradient + quadraticCurveTo on every drop each frame.
+ */
+function rainStreak(rgb: string) {
+  const cached = streakCache.get(rgb);
+  if (cached) return cached;
+  const width = STREAK_PAD * 2;
+  const height = STREAK_LEN + STREAK_PAD;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const pen = canvas.getContext("2d");
+  if (!pen) return canvas;
+  const x0 = width / 2;
+  const y0 = STREAK_PAD / 2;
+  const x1 = width / 2;
+  const y1 = height - STREAK_PAD / 2;
+  const shade = pen.createLinearGradient(x0, y0, x1, y1);
+  shade.addColorStop(0, `rgba(${rgb}, 0)`);
+  shade.addColorStop(0.16, `rgba(${rgb}, 0.5)`);
+  shade.addColorStop(0.48, `rgba(${rgb}, 1)`);
+  shade.addColorStop(0.84, `rgba(${rgb}, 0.72)`);
+  shade.addColorStop(1, `rgba(${rgb}, 0.16)`);
+  pen.strokeStyle = shade;
+  pen.lineCap = "round";
+  pen.lineJoin = "round";
+  pen.lineWidth = 2.2;
+  pen.beginPath();
+  pen.moveTo(x0, y0);
+  // Gentle bow baked into the plate; each drop scales/rotates this shape.
+  pen.quadraticCurveTo(x0 + 2.2, (y0 + y1) / 2, x1, y1);
+  pen.stroke();
+  streakCache.set(rgb, canvas);
+  return canvas;
+}
+
+function rainTip(rgb: string) {
+  const cached = tipCache.get(rgb);
+  if (cached) return cached;
+  const canvas = document.createElement("canvas");
+  canvas.width = 8;
+  canvas.height = 8;
+  const pen = canvas.getContext("2d");
+  if (!pen) return canvas;
+  const glow = pen.createRadialGradient(4, 4, 0.4, 4, 4, 3.5);
+  glow.addColorStop(0, `rgba(${rgb}, 1)`);
+  glow.addColorStop(1, `rgba(${rgb}, 0)`);
+  pen.fillStyle = glow;
+  pen.beginPath();
+  pen.arc(4, 4, 3.5, 0, Math.PI * 2);
+  pen.fill();
+  tipCache.set(rgb, canvas);
+  return canvas;
 }
 
 export function drawParisWeather(
@@ -556,70 +589,53 @@ function drawParisRain(
   seconds: number,
 ) {
   const heavy = amount > 0.7;
-  const gust = Math.sin(seconds * 0.21) * (heavy ? 0.035 : 0.012);
+  const gust = Math.sin(seconds * 0.21) * (heavy ? 0.04 : 0.014);
   const rgb = rainInk(time);
   const cap = alphaCap(time);
-  const ink = rainLayer();
-  if (!ink) return;
-
-  // Light rain mist — one soft wash, not extra drop geometry.
-  if (!heavy) {
-    const mist = ink.createLinearGradient(0, 0, 0, RAIN_H * 0.7);
-    mist.addColorStop(0, `rgba(${rgb}, 0.05)`);
-    mist.addColorStop(0.55, `rgba(${rgb}, 0.03)`);
-    mist.addColorStop(1, `rgba(${rgb}, 0)`);
-    ink.fillStyle = mist;
-    ink.fillRect(0, 0, RAIN_W, RAIN_H * 0.75);
-  } else {
-    ink.fillStyle = `rgba(${rgb}, 0.045)`;
-    ink.fillRect(0, 0, RAIN_W, RAIN_H * 0.55);
-  }
-
-  ink.lineCap = "round";
-  // One style per depth layer — no per-drop gradients.
-  const styles = [
-    { alpha: 0.55, width: 0.7 },
-    { alpha: 0.78, width: 0.95 },
-    { alpha: 1, width: 1.15 },
-  ] as const;
-
-  for (const drop of life.drops) {
-    if (!dropVisible(drop, heavy)) continue;
-    const speed = drop.speed * (heavy ? 1.45 : 0.72);
-    const lean = drop.lean * (heavy ? 1.3 : 0.9) + gust;
-    drop.y += speed * dt;
-    drop.x += speed * dt * lean;
-    const [left, , right, floor] = PARIS_VIEWS[drop.box];
-    if (drop.y > floor + 8 || drop.x < left - 28 || drop.x > right + 28) recycleDrop(drop);
-
-    const style = styles[drop.layer];
-    const len = drop.length * (heavy ? 1.2 : 0.78);
-    const alpha = Math.min(cap, drop.alpha * style.alpha * (heavy ? 1.05 : 0.85));
-    const x1 = drop.x * RAIN_SCALE;
-    const y1 = drop.y * RAIN_SCALE;
-    const x0 = x1 - lean * len * RAIN_SCALE;
-    const y0 = y1 - len * RAIN_SCALE;
-    ink.strokeStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
-    ink.lineWidth = Math.max(0.35, drop.width * style.width * (heavy ? 1.05 : 0.85) * RAIN_SCALE);
-    ink.beginPath();
-    ink.moveTo(x0, y0);
-    ink.lineTo(x1, y1);
-    ink.stroke();
-  }
-
-  ink.globalCompositeOperation = "destination-in";
-  ink.drawImage(life.masks.outdoorRain, 0, 0);
-  ink.globalCompositeOperation = "source-over";
-  pen.drawImage(ink.canvas, 0, 0, IMAGE_W, IMAGE_H);
+  const streak = rainStreak(rgb);
+  const tip = rainTip(rgb);
+  blitMasked(pen, life.masks.outdoor, (ink) => {
+    for (const drop of life.drops) {
+      if (!dropVisible(drop, heavy)) continue;
+      const speed = drop.speed * (heavy ? 1.4 : 0.78);
+      const lean = drop.lean * (heavy ? 1.35 : 0.88) + gust;
+      drop.y += speed * dt;
+      drop.x += speed * dt * lean;
+      const [left, , right, floor] = PARIS_VIEWS[drop.box];
+      if (drop.y > floor + 8 || drop.x < left - 28 || drop.x > right + 28) recycleDrop(drop);
+      const len = drop.length * (heavy ? 1.28 : 0.84);
+      const depth = drop.layer === 0 ? 0.55 : drop.layer === 2 ? 1 : 0.78;
+      const alpha = Math.min(cap, drop.alpha * depth * (heavy ? 1.12 : 0.92));
+      const width = drop.width * (heavy ? 1.12 : 0.92);
+      const x1 = drop.x;
+      const y1 = drop.y;
+      const angle = Math.atan2(lean * len, len);
+      // Stamp the soft dash instead of rebuilding a gradient stroke.
+      ink.save();
+      ink.translate(x1, y1);
+      ink.rotate(angle);
+      // Nudge sideways so the baked bow still reads at this lean.
+      ink.translate(drop.bow * 0.35, 0);
+      ink.globalAlpha = alpha;
+      const drawW = Math.max(2.5, width * (STREAK_PAD / 1.1));
+      ink.drawImage(streak, -drawW / 2, -len, drawW, len);
+      if (drop.layer === 2) {
+        const tipSize = width * 0.9;
+        ink.globalAlpha = alpha * 0.45;
+        ink.drawImage(tip, -tipSize / 2, -tipSize / 2, tipSize, tipSize);
+      }
+      ink.restore();
+    }
+  });
 }
 
 function drawParisBeads(pen: CanvasRenderingContext2D, life: ParisLife, dt: number, amount: number, time: TimeOfDay) {
   const heavy = amount > 0.7;
   blitMasked(pen, life.masks.glass, (ink) => {
     for (const bead of life.beads) {
-      if (!heavy && bead.gate > 0.45) continue;
-      bead.y += bead.speed * dt * (heavy ? 1.25 : 0.7);
-      bead.x += Math.sin(bead.y * 0.045 + bead.sway) * 6 * dt;
+      if (!heavy && bead.gate > 0.55) continue;
+      bead.y += bead.speed * dt * (heavy ? 1.3 : 0.72);
+      bead.x += Math.sin(bead.y * 0.045 + bead.sway) * 7 * dt;
       const box = PARIS_GLASS.find((item) => bead.x >= item[0] - 10 && bead.x <= item[2] + 10) ?? PARIS_GLASS[0];
       if (bead.y > box[3] || bead.x < box[0] - 8 || bead.x > box[2] + 8) {
         bead.y = box[1] + Math.random() * 10;
@@ -629,7 +645,7 @@ function drawParisBeads(pen: CanvasRenderingContext2D, life: ParisLife, dt: numb
       const iy = Math.max(0, Math.min(IMAGE_H - 1, Math.round(bead.y)));
       if (!life.masks.glassHits[iy * IMAGE_W + ix]) continue;
       const lean = Math.sin(bead.sway + bead.y * 0.02) * bead.size * 0.18;
-      drawGlassDrop(ink, bead.x, bead.y, bead.size * (heavy ? 0.9 : 0.72), bead.size * 2.2, time === "day" ? 0.55 : 0.45, lean);
+      drawGlassDrop(ink, bead.x, bead.y, bead.size * (heavy ? 0.95 : 0.78), bead.size * 2.6, time === "day" ? 0.62 : 0.5, lean);
     }
   });
 }
