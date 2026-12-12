@@ -146,7 +146,8 @@ export function ExteriorWeather({
 
     if (garden) exterior = buildGardenExterior();
     if (paris) {
-      void buildParisMasks(plateSrc).then((masks) => {
+      // Masks come from the day plate so rain openings stay stable across Day/Sunset/Night.
+      void buildParisMasks("/rooms/paris-apartment-day.jpg").then((masks) => {
         if (stopped || !masks) return;
         parisLife = createParisLife(masks);
         canvas.dataset.parisMasks = "1";
