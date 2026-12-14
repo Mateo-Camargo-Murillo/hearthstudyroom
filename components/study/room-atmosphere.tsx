@@ -221,7 +221,7 @@ export function ExteriorWeather({
 
       view.save();
       if (ocean && oceanScene && pace > 0) {
-        drawOcean(view, oceanScene, dt * pace);
+        drawOcean(view, oceanScene, dt * pace, timeRef.current);
         canvas.dataset.oceanClock = oceanScene.clock.toFixed(2);
       }
       if (paris && parisLife && pace > 0) {
