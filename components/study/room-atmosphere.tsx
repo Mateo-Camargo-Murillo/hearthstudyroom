@@ -74,24 +74,20 @@ export function ExteriorWeather({
   motion,
   time,
   plateSrc,
-  clouds = "clear",
 }: {
   roomId: string;
   weather: SkyWeather;
   motion: LifeMotion;
   time: TimeOfDay;
   plateSrc: string;
-  clouds?: SkyWeather;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const weatherRef = useRef(weather);
   const motionRef = useRef(motion);
   const timeRef = useRef(time);
-  const cloudsRef = useRef(clouds);
   weatherRef.current = weather;
   motionRef.current = motion;
   timeRef.current = time;
-  cloudsRef.current = clouds;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -216,7 +212,6 @@ export function ExteriorWeather({
       frames += pace > 0 ? 1 : 0;
       canvas.dataset.lifeFrames = String(frames);
       canvas.dataset.weather = sky;
-      canvas.dataset.clouds = cloudsRef.current;
       canvas.dataset.precip = spec.precip;
 
       const placed = coverOf(canvas);
@@ -230,7 +225,7 @@ export function ExteriorWeather({
         canvas.dataset.oceanClock = oceanScene.clock.toFixed(2);
       }
       if (paris && parisLife && pace > 0) {
-        drawParisWeather(view, parisLife, dt * pace, sky, cloudsRef.current, timeRef.current, now / 1000);
+        drawParisWeather(view, parisLife, dt * pace, sky, timeRef.current, now / 1000);
       }
       if (cottage && cottageRain && pace > 0 && amount > 0) {
         drawCottageRain(view, cottageRain, dt * pace, amount, timeRef.current, now / 1000);

@@ -111,7 +111,6 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
   const [timerHidden, setTimerHidden] = useState(false);
   const [motion, setMotion] = useState<MotionChoice>("on");
   const [weather, setWeather] = useState<SkyWeather>("light");
-  const [parisClouds, setParisClouds] = useState<SkyWeather>("clear");
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay | null>(null);
   const [audioState, setAudioState] = useState("none");
   const [ambienceEnabled, setAmbienceEnabled] = useState(true);
@@ -205,8 +204,6 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
     if (storedWeather === "clear" || storedWeather === "off" || storedWeather === "none") setWeather("clear");
     else if (storedWeather === "heavy" || storedStyle === "heavy" || storedStyle === "thunder" || storedStyle === "hurricane") setWeather("heavy");
     else if (storedWeather === "light" || storedWeather === "on" || storedWeather === "steady") setWeather("light");
-    const storedClouds = window.localStorage.getItem("hearth.paris.clouds");
-    if (storedClouds === "clear" || storedClouds === "light" || storedClouds === "heavy") setParisClouds(storedClouds);
     const storedTime = window.localStorage.getItem("hearth.time");
     if (storedTime === "day" || storedTime === "sunset" || storedTime === "night") setTimeOfDay(storedTime);
     const storedMusic = window.localStorage.getItem("hearth.music");
@@ -592,11 +589,6 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
     startAmbience(next);
   }
 
-  function setStoredClouds(next: SkyWeather) {
-    setParisClouds(next);
-    window.localStorage.setItem("hearth.paris.clouds", next);
-  }
-
   function setStoredTime(next: TimeOfDay) {
     setTimeOfDay(next);
     chooseTime(next);
@@ -830,7 +822,6 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
         priority
         motion={motion}
         weather={weather}
-        clouds={parisClouds}
         time={timeOfDay}
         bedroomPlates={roomPlates?.[room.id]}
       />
@@ -972,29 +963,6 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
                       })}
                     </div>
                     </>
-                    )}
-                    {room.id === "paris-apartment" && (
-                      <div className="space-y-1 pt-2">
-                        <p id="cloud-label" className="text-xs text-[#f6efe4]/70">Clouds</p>
-                        <div role="radiogroup" aria-labelledby="cloud-label" className="grid grid-cols-3 gap-1 rounded-2xl border border-[#e7c27a]/25 p-1">
-                          {([
-                            ["clear", "Clear"],
-                            ["light", "Less Cloudy"],
-                            ["heavy", "Very Cloudy"],
-                          ] as const).map(([choice, label]) => (
-                            <button
-                              key={choice}
-                              type="button"
-                              role="radio"
-                              aria-checked={parisClouds === choice}
-                              className={`rounded-xl px-1.5 py-2 text-xs ${parisClouds === choice ? "bg-[#e7c27a] text-[#1a120c]" : "text-[#f6efe4]/80"}`}
-                              onClick={() => setStoredClouds(choice)}
-                            >
-                              {label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
                     )}
                     <p className="text-xs text-[#f6efe4]/65" data-audio-state={audioState}>
                       {audioState === "running"

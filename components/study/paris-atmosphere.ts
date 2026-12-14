@@ -17,14 +17,6 @@ const PARIS_VIEWS: readonly (readonly [number, number, number, number])[] = [
   [728, 96, 776, 370],
 ];
 
-const PARIS_SKY: readonly (readonly [number, number, number, number])[] = [
-  [118, 0, 198, 280],
-  [200, 0, 388, 300],
-  [420, 20, 472, 220],
-  [562, 20, 694, 300],
-  [728, 80, 776, 260],
-];
-
 const PARIS_GLASS: readonly (readonly [number, number, number, number])[] = [
   [122, 18, 198, 415],
   [422, 44, 470, 380],
@@ -35,7 +27,6 @@ type Box = readonly [number, number, number, number];
 
 export type ParisMasks = {
   outdoor: HTMLCanvasElement;
-  sky: HTMLCanvasElement;
   glass: HTMLCanvasElement;
   glassHits: Uint8Array;
 };
@@ -67,8 +58,6 @@ export type ParisLife = {
   masks: ParisMasks;
   drops: ParisDrop[];
   beads: ParisBead[];
-  /** Advances only while motion is on, so the drift pauses with the rest of the room. */
-  cloudTime: number;
 };
 
 function inBox(boxes: readonly Box[], x: number, y: number) {
@@ -158,7 +147,6 @@ export async function buildParisMasks(plateSrc = "/rooms/paris-apartment-day.jpg
   pen.drawImage(image, 0, 0, IMAGE_W, IMAGE_H);
   const pixels = pen.getImageData(0, 0, IMAGE_W, IMAGE_H).data;
   const outdoor = new Uint8Array(IMAGE_W * IMAGE_H);
-  const sky = new Uint8Array(IMAGE_W * IMAGE_H);
   const glass = new Uint8Array(IMAGE_W * IMAGE_H);
   for (let y = 0; y < IMAGE_H; y += 1) {
     for (let x = 0; x < IMAGE_W; x += 1) {
@@ -167,7 +155,6 @@ export async function buildParisMasks(plateSrc = "/rooms/paris-apartment-day.jpg
       const green = pixels[offset + 1];
       const blue = pixels[offset + 2];
       const index = y * IMAGE_W + x;
-      if (inBox(PARIS_SKY, x, y) && (isSky(red, green, blue) || isPaleGlass(red, green, blue))) sky[index] = 1;
       if (isLamp(x, y, red, green, blue) || isFrameWood(red, green, blue) || isMullion(x, red, green, blue)) continue;
       if (!inBox(PARIS_VIEWS, x, y)) continue;
       if (red > 170 && green > 150 && blue > 130 && Math.abs(red - green) < 28) continue;
@@ -180,8 +167,6 @@ export async function buildParisMasks(plateSrc = "/rooms/paris-apartment-day.jpg
   return {
     // Erode twice so softened streaks stay behind the window frame.
     outdoor: maskCanvas(erode(erode(outdoor))),
-    // Soft sky edge so distant cloud haze fades before the frame.
-    sky: maskCanvas(erode(sky), 1.6),
     glass: maskCanvas(glassHits),
     glassHits,
   };
@@ -253,54 +238,11 @@ function seedBeads(hits: Uint8Array): ParisBead[] {
   return beads;
 }
 
-const cloudFields: Partial<Record<TimeOfDay, HTMLCanvasElement>> = {};
-
-/** Soft distant haze, baked once per time of day so the sky stays quiet. */
-function cloudField(time: TimeOfDay) {
-  const cached = cloudFields[time];
-  if (cached) return cached;
-  const canvas = document.createElement("canvas");
-  canvas.width = IMAGE_W;
-  canvas.height = IMAGE_H;
-  const pen = canvas.getContext("2d");
-  if (!pen) return canvas;
-  const tint = time === "night" ? "148, 162, 186" : time === "sunset" ? "228, 196, 184" : "226, 232, 238";
-  const strength = time === "night" ? 0.2 : 0.26;
-  for (let i = 0; i < 8; i += 1) {
-    const x = 40 + ((i * 167) % 1180);
-    const y = 16 + ((i * 41) % 150);
-    const rx = 110 + ((i * 29) % 150);
-    const ry = 16 + ((i * 13) % 22);
-    const haze = pen.createRadialGradient(x, y, 2, x, y, rx);
-    haze.addColorStop(0, `rgba(${tint}, ${strength})`);
-    haze.addColorStop(0.5, `rgba(${tint}, ${(strength * 0.32).toFixed(3)})`);
-    haze.addColorStop(1, `rgba(${tint}, 0)`);
-    pen.fillStyle = haze;
-    pen.beginPath();
-    pen.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
-    pen.fill();
-  }
-  const soft = document.createElement("canvas");
-  soft.width = IMAGE_W;
-  soft.height = IMAGE_H;
-  const ink = soft.getContext("2d");
-  if (!ink) {
-    cloudFields[time] = canvas;
-    return canvas;
-  }
-  ink.filter = "blur(12px)";
-  ink.drawImage(canvas, 0, 0);
-  ink.filter = "none";
-  cloudFields[time] = soft;
-  return soft;
-}
-
 export function createParisLife(masks: ParisMasks): ParisLife {
   return {
     masks,
     drops: seedDrops(),
     beads: seedBeads(masks.glassHits),
-    cloudTime: 0,
   };
 }
 
@@ -402,40 +344,15 @@ export function drawParisWeather(
   life: ParisLife,
   dt: number,
   rain: SkyWeather,
-  clouds: SkyWeather,
   time: TimeOfDay,
   seconds: number,
 ) {
   scratchUsed = 0;
   const rainAmount = rain === "clear" ? 0 : rain === "heavy" ? 1 : 0.42;
-  const cloudAmount = clouds === "clear" ? 0 : clouds === "heavy" ? 1 : 0.42;
-  drawParisClouds(pen, life, dt, cloudAmount, time);
   if (rainAmount > 0) {
     drawParisRain(pen, life, dt, rainAmount, time, seconds);
     drawParisBeads(pen, life, dt, rainAmount, time);
   }
-}
-
-function drawParisClouds(
-  pen: CanvasRenderingContext2D,
-  life: ParisLife,
-  dt: number,
-  amount: number,
-  time: TimeOfDay,
-) {
-  life.cloudTime += dt;
-  if (amount <= 0) return;
-  const field = cloudField(time);
-  const heavy = amount > 0.7;
-  const alpha = heavy ? 0.42 : 0.26;
-  const shift = life.cloudTime * (heavy ? 3.2 : 2.2);
-  blitMasked(pen, life.masks.sky, (ink) => {
-    ink.globalAlpha = alpha;
-    const x = ((shift % IMAGE_W) + IMAGE_W) % IMAGE_W;
-    ink.drawImage(field, x, 0);
-    ink.drawImage(field, x - IMAGE_W, 0);
-    ink.globalAlpha = 1;
-  });
 }
 
 /**
