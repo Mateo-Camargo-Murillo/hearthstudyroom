@@ -47,19 +47,26 @@ void main() {
   float y = (1.0 - vUv.y) * 720.0;
   bool sea = waterAmp >= skyAmp;
   vec2 offset = vec2(0.0);
+  float swell = 0.0;
+  float slope = 0.0;
+  float nearness = 0.0;
   if (sea) {
-    float amp = waterAmp * 14.5;
-    float swell = sin(x * 0.01 + uTime * 0.5) * 0.55
-      + sin(x * 0.022 - uTime * 0.34 + y * 0.004) * 0.32
-      + sin(x * 0.04 + uTime * 0.66) * 0.18;
-    offset.x = (sin(y * 0.06 - uTime * 0.86) * 0.88
-      + sin(y * 0.15 + uTime * 0.6) * 0.44
-      + sin(x * 0.015 + uTime * 0.24) * 0.2
-      + swell * 0.3) * amp;
-    offset.y = (swell * 1.05
-      + sin(x * 0.017 + y * 0.04 - uTime * 0.72) * 0.48
-      + sin(y * 0.095 - uTime * 0.5) * 0.2
-      + sin(x * 0.028 + uTime * 0.38) * 0.14) * amp;
+    // Far water stays almost still. Foreground swell grows toward the glass.
+    nearness = clamp((y - 286.0) / 168.0, 0.0, 1.0);
+    nearness = nearness * nearness * (3.0 - 2.0 * nearness);
+    float pace = 0.86 + 0.14 * sin(uTime * 0.071 + x * 0.0015);
+    float t = uTime * pace;
+    float longWave = sin(x * 0.0105 + y * 0.0042 - t * 0.38 + sin(t * 0.053) * 0.35);
+    float crossWave = sin(x * 0.0185 - y * 0.009 - t * 0.27 + 1.4);
+    float shortWave = sin(x * 0.033 + y * 0.017 - t * 0.51 + 2.2);
+    float driftWave = sin(x * 0.0068 + t * 0.16 + sin(y * 0.008 + t * 0.041));
+    swell = longWave * 0.56 + crossWave * 0.27 + shortWave * 0.12 + driftWave * 0.18;
+    slope = cos(x * 0.0105 + y * 0.0042 - t * 0.38) * 0.56
+      + cos(x * 0.0185 - y * 0.009 - t * 0.27 + 1.4) * 0.27
+      + cos(x * 0.033 + y * 0.017 - t * 0.51 + 2.2) * 0.12;
+    float amp = waterAmp * (2.8 + nearness * 6.6);
+    offset.x = (swell * 0.42 + crossWave * 0.16) * amp;
+    offset.y = (swell * 0.78 + shortWave * 0.08) * amp;
   } else {
     float drift = (sin(uTime * 0.145) * 0.64 + sin(uTime * 0.037 + 1.35) * 0.36) * 42.0 * skyAmp;
     offset.x = drift;
@@ -73,15 +80,16 @@ void main() {
   if (source < 0.045) sampleUv = vUv;
   vec4 color = texture2D(uPlate, sampleUv);
   if (sea) {
-    float crest = sin(x * 0.018 + y * 0.048 - uTime * 0.8) * 0.72
-      + sin(x * 0.034 + uTime * 0.55 + y * 0.016) * 0.28;
-    float ridge = smoothstep(0.28, 0.9, crest);
-    float trough = smoothstep(0.05, -0.55, crest);
-    float glint = sin(x * 0.15 + y * 0.32 - uTime * 1.05) * sin(y * 0.1 + uTime * 0.33);
+    float ridge = smoothstep(0.22, 0.86, swell);
+    float trough = smoothstep(-0.08, -0.62, swell);
+    float facing = smoothstep(0.05, 0.72, slope);
+    float shimmer = facing * ridge * (0.55 + 0.45 * sin(x * 0.11 + y * 0.05 - uTime * 0.74));
     float bright = max(color.r, max(color.g, color.b));
-    color.rgb *= 1.0 + ridge * 0.13 * waterAmp + glint * 0.045 * waterAmp * smoothstep(0.18, 0.9, bright);
-    color.rgb += vec3(0.045, 0.06, 0.07) * ridge * waterAmp;
-    color.rgb *= 1.0 - trough * 0.07 * waterAmp;
+    float lit = smoothstep(0.16, 0.82, bright);
+    color.rgb *= 1.0 + ridge * (0.055 + nearness * 0.07) * waterAmp;
+    color.rgb += vec3(0.04, 0.052, 0.058) * ridge * waterAmp * (0.5 + nearness * 0.5);
+    color.rgb += vec3(0.085, 0.09, 0.082) * shimmer * lit * waterAmp * (0.32 + nearness * 0.5);
+    color.rgb *= 1.0 - trough * (0.035 + nearness * 0.03) * waterAmp;
   }
   gl_FragColor = vec4(color.rgb, cover);
 }
@@ -160,7 +168,15 @@ export function drawOcean(pen: CanvasRenderingContext2D, scene: OceanScene, dt: 
   gl.uniform1f(scene.timeLoc, scene.clock);
   gl.clear(gl.COLOR_BUFFER_BIT);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  pen.save();
+  pen.beginPath();
+  pen.moveTo(MAIN_GLASS[0][0], MAIN_GLASS[0][1]);
+  for (let i = 1; i < MAIN_GLASS.length; i += 1) pen.lineTo(MAIN_GLASS[i][0], MAIN_GLASS[i][1]);
+  pen.closePath();
+  pen.rect(554, 52, 72, 356);
+  pen.clip();
   pen.drawImage(scene.canvas, 0, 0, IMAGE_W, IMAGE_H);
+  pen.restore();
 }
 
 export function releaseOcean(scene: OceanScene | null) {
