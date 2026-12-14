@@ -178,11 +178,10 @@ export async function buildParisMasks(plateSrc = "/rooms/paris-apartment-day.jpg
   }
   const glassHits = erode(glass);
   return {
-    // Keep the full outdoor opening for rain so Garden-density streaks are not
-    // eaten by an eroded mask (frames are already excluded above).
-    outdoor: maskCanvas(outdoor),
-    // Soft sky edge so painted clouds fade instead of clipping hard against the frame.
-    sky: maskCanvas(erode(sky), 2.4),
+    // Erode twice so softened streaks stay behind the window frame.
+    outdoor: maskCanvas(erode(erode(outdoor))),
+    // Soft sky edge so distant cloud haze fades before the frame.
+    sky: maskCanvas(erode(sky), 1.6),
     glass: maskCanvas(glassHits),
     glassHits,
   };
@@ -254,76 +253,46 @@ function seedBeads(hits: Uint8Array): ParisBead[] {
   return beads;
 }
 
-type PaintedLayer = {
-  image: HTMLImageElement;
-  soft: HTMLCanvasElement | null;
-  speed: number;
-  /** Where this copy sits in the loop, so a second pass of the same clouds is not stacked on the first. */
-  phase: number;
-  heavyOnly: boolean;
-  scale: number;
-};
+const cloudFields: Partial<Record<TimeOfDay, HTMLCanvasElement>> = {};
 
-type PaintedSky = {
-  cover: HTMLImageElement | null;
-  layers: PaintedLayer[];
-};
-
-const paintedSkies: Partial<Record<TimeOfDay, PaintedSky>> = {};
-const softCloudCache = new Map<string, HTMLCanvasElement | null>();
-
-function loadImage(src: string) {
-  const image = new Image();
-  image.src = src;
-  return image;
-}
-
-function softCloudPlate(image: HTMLImageElement) {
-  const cached = softCloudCache.get(image.src);
-  if (cached !== undefined) return cached;
-  if (!image.complete || image.naturalWidth <= 0) return null;
+/** Soft distant haze, baked once per time of day so the sky stays quiet. */
+function cloudField(time: TimeOfDay) {
+  const cached = cloudFields[time];
+  if (cached) return cached;
   const canvas = document.createElement("canvas");
   canvas.width = IMAGE_W;
   canvas.height = IMAGE_H;
   const pen = canvas.getContext("2d");
-  if (!pen) {
-    softCloudCache.set(image.src, null);
-    return null;
+  if (!pen) return canvas;
+  const tint = time === "night" ? "148, 162, 186" : time === "sunset" ? "228, 196, 184" : "226, 232, 238";
+  const strength = time === "night" ? 0.2 : 0.26;
+  for (let i = 0; i < 8; i += 1) {
+    const x = 40 + ((i * 167) % 1180);
+    const y = 16 + ((i * 41) % 150);
+    const rx = 110 + ((i * 29) % 150);
+    const ry = 16 + ((i * 13) % 22);
+    const haze = pen.createRadialGradient(x, y, 2, x, y, rx);
+    haze.addColorStop(0, `rgba(${tint}, ${strength})`);
+    haze.addColorStop(0.5, `rgba(${tint}, ${(strength * 0.32).toFixed(3)})`);
+    haze.addColorStop(1, `rgba(${tint}, 0)`);
+    pen.fillStyle = haze;
+    pen.beginPath();
+    pen.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    pen.fill();
   }
-  // Soft painterly edge once, not every frame.
-  pen.filter = "blur(1.8px)";
-  pen.drawImage(image, 0, 0, IMAGE_W, IMAGE_H);
-  pen.filter = "none";
-  softCloudCache.set(image.src, canvas);
-  return canvas;
-}
-
-/**
- * Cloud paint cut from the plates. Speeds stay exactly as before.
- * Far / mid / near + a second near pass for depth.
- */
-function paintedSky(time: TimeOfDay): PaintedSky {
-  const cached = paintedSkies[time];
-  if (cached) return cached;
-  const folder = "/rooms/paris-clouds";
-  const far = loadImage(`${folder}/${time}-far.png`);
-  const mid = loadImage(`${folder}/${time}-mid.png`);
-  const near = loadImage(`${folder}/${time}-near.png`);
-  const sky: PaintedSky = {
-    cover: time === "night" ? null : loadImage(`${folder}/${time}-sky.png`),
-    layers: [
-      { image: far, soft: null, speed: 4.4, phase: 0, heavyOnly: false, scale: 1.02 },
-      { image: mid, soft: null, speed: 6.6, phase: 0.17, heavyOnly: true, scale: 1.05 },
-      { image: near, soft: null, speed: 10.6, phase: 0, heavyOnly: true, scale: 1.08 },
-      { image: near, soft: null, speed: 8.2, phase: 0.46, heavyOnly: true, scale: 1.04 },
-    ],
-  };
-  paintedSkies[time] = sky;
-  return sky;
-}
-
-function artReady(image: HTMLImageElement | null) {
-  return image == null || (image.complete && image.naturalWidth > 0);
+  const soft = document.createElement("canvas");
+  soft.width = IMAGE_W;
+  soft.height = IMAGE_H;
+  const ink = soft.getContext("2d");
+  if (!ink) {
+    cloudFields[time] = canvas;
+    return canvas;
+  }
+  ink.filter = "blur(12px)";
+  ink.drawImage(canvas, 0, 0);
+  ink.filter = "none";
+  cloudFields[time] = soft;
+  return soft;
 }
 
 export function createParisLife(masks: ParisMasks): ParisLife {
@@ -393,13 +362,8 @@ function rainInk(time: TimeOfDay) {
   return "170, 188, 208";
 }
 
-function skyTint(time: TimeOfDay) {
-  if (time === "day") return "186, 208, 228";
-  if (time === "sunset") return "232, 176, 154";
-  return "92, 112, 148";
-}
-
 let parisRainLayer: HTMLCanvasElement | null = null;
+let parisRainSoft: HTMLCanvasElement | null = null;
 
 function parisRainScratch() {
   if (!parisRainLayer) {
@@ -408,6 +372,22 @@ function parisRainScratch() {
     parisRainLayer.height = IMAGE_H;
   }
   const ink = parisRainLayer.getContext("2d");
+  if (!ink) return null;
+  ink.setTransform(1, 0, 0, 1, 0, 0);
+  ink.globalAlpha = 1;
+  ink.globalCompositeOperation = "source-over";
+  ink.filter = "none";
+  ink.clearRect(0, 0, IMAGE_W, IMAGE_H);
+  return ink;
+}
+
+function parisRainSoftScratch() {
+  if (!parisRainSoft) {
+    parisRainSoft = document.createElement("canvas");
+    parisRainSoft.width = IMAGE_W;
+    parisRainSoft.height = IMAGE_H;
+  }
+  const ink = parisRainSoft.getContext("2d");
   if (!ink) return null;
   ink.setTransform(1, 0, 0, 1, 0, 0);
   ink.globalAlpha = 1;
@@ -436,54 +416,6 @@ export function drawParisWeather(
   }
 }
 
-function drawWrapped(
-  ink: CanvasRenderingContext2D,
-  plate: CanvasImageSource,
-  shift: number,
-  bob: number,
-  scale: number,
-  alpha: number,
-) {
-  ink.save();
-  ink.globalAlpha = alpha;
-  ink.translate(IMAGE_W / 2, IMAGE_H / 2);
-  ink.scale(scale, scale);
-  ink.translate(-IMAGE_W / 2, -IMAGE_H / 2 + bob);
-  const x = ((shift % IMAGE_W) + IMAGE_W) % IMAGE_W;
-  // Soft seam: both copies with a slight alpha so the wrap never pops hard.
-  ink.drawImage(plate, x, 0, IMAGE_W, IMAGE_H);
-  ink.globalAlpha = alpha * 0.92;
-  ink.drawImage(plate, x - IMAGE_W, 0, IMAGE_W, IMAGE_H);
-  ink.restore();
-}
-
-function drawSoftPuffs(
-  ink: CanvasRenderingContext2D,
-  clock: number,
-  speed: number,
-  phase: number,
-  tint: string,
-  alpha: number,
-  count: number,
-) {
-  const shift = clock * speed + phase * IMAGE_W;
-  for (let i = 0; i < count; i += 1) {
-    const seed = phase * 17 + i * 1.7;
-    const baseX = ((shift * (0.55 + i * 0.08) + seed * 90) % (IMAGE_W + 220)) - 110;
-    const y = 40 + ((seed * 53) % 180);
-    const rx = 70 + ((seed * 29) % 90);
-    const ry = 24 + ((seed * 17) % 28);
-    const puff = ink.createRadialGradient(baseX, y, 4, baseX, y, rx);
-    puff.addColorStop(0, `rgba(${tint}, ${(alpha * 0.55).toFixed(3)})`);
-    puff.addColorStop(0.45, `rgba(${tint}, ${(alpha * 0.22).toFixed(3)})`);
-    puff.addColorStop(1, `rgba(${tint}, 0)`);
-    ink.fillStyle = puff;
-    ink.beginPath();
-    ink.ellipse(baseX, y, rx, ry, 0, 0, Math.PI * 2);
-    ink.fill();
-  }
-}
-
 function drawParisClouds(
   pen: CanvasRenderingContext2D,
   life: ParisLife,
@@ -491,59 +423,19 @@ function drawParisClouds(
   amount: number,
   time: TimeOfDay,
 ) {
-  const art = paintedSky(time);
-  const ready = artReady(art.cover) && art.layers.every((layer) => artReady(layer.image));
-  if (!ready) return;
-  for (const layer of art.layers) {
-    if (!layer.soft) layer.soft = softCloudPlate(layer.image);
-  }
   life.cloudTime += dt;
-  const clock = life.cloudTime;
+  if (amount <= 0) return;
+  const field = cloudField(time);
   const heavy = amount > 0.7;
-  const tint = skyTint(time);
+  const alpha = heavy ? 0.42 : 0.26;
+  const shift = life.cloudTime * (heavy ? 3.2 : 2.2);
   blitMasked(pen, life.masks.sky, (ink) => {
-    if (art.cover) {
-      ink.globalAlpha = 1;
-      ink.drawImage(art.cover, 0, 0, IMAGE_W, IMAGE_H);
-    }
-    if (amount <= 0) {
-      // Clear still softens plate cloud edges into the sky wash.
-      ink.globalCompositeOperation = "source-atop";
-      ink.fillStyle = `rgba(${tint}, 0.08)`;
-      ink.fillRect(0, 0, IMAGE_W, IMAGE_H);
-      ink.globalCompositeOperation = "source-over";
-      return;
-    }
-
-    const ordered = [...art.layers].sort((a, b) => a.speed - b.speed);
-    for (const layer of ordered) {
-      if (layer.heavyOnly && !heavy) continue;
-      // Keep the previous movement multipliers so speed feels unchanged.
-      const speed = layer.speed * (heavy ? 1.05 : 0.86);
-      const shift = clock * speed + layer.phase * IMAGE_W;
-      const bob = Math.sin(clock * 0.11 + layer.speed) * 1.7;
-      const breathe = 1 + Math.sin(clock * 0.07 + layer.phase * 6) * 0.02;
-      const plate = layer.soft ?? layer.image;
-      const layerAlpha = heavy ? (layer.heavyOnly ? 0.82 : 0.7) : 0.58;
-      drawWrapped(ink, plate, shift, bob, layer.scale * breathe, layerAlpha);
-      // Soft painterly depth on top of the cutouts, same travel speed.
-      drawSoftPuffs(ink, clock, speed, layer.phase, tint, heavy ? 0.16 : 0.1, heavy ? 3 : 2);
-    }
-
-    // Blend with sky color so masses read as paint, not stickers.
-    ink.globalCompositeOperation = "source-atop";
-    ink.fillStyle = `rgba(${tint}, ${heavy ? 0.14 : 0.1})`;
-    ink.fillRect(0, 0, IMAGE_W, IMAGE_H);
-    ink.globalCompositeOperation = "source-over";
+    ink.globalAlpha = alpha;
+    const x = ((shift % IMAGE_W) + IMAGE_W) % IMAGE_W;
+    ink.drawImage(field, x, 0);
+    ink.drawImage(field, x - IMAGE_W, 0);
+    ink.globalAlpha = 1;
   });
-}
-
-function clipParisViews(pen: CanvasRenderingContext2D) {
-  pen.beginPath();
-  for (const [x0, y0, x1, y1] of PARIS_VIEWS) {
-    pen.rect(x0, y0, x1 - x0, y1 - y0);
-  }
-  pen.clip();
 }
 
 /**
@@ -596,13 +488,17 @@ function drawParisRain(
     ink.lineTo(x1, y1);
     ink.stroke();
   }
-  // Same composite as the garden: clip the rainy opening, then soft-blur blit.
-  pen.save();
-  clipParisViews(pen);
-  pen.filter = heavy ? "blur(0.6px)" : "blur(0.75px)";
-  pen.drawImage(ink.canvas, 0, 0);
-  pen.filter = "none";
-  pen.restore();
+  // Soften on a scratch layer, then punch the outdoor mask so blur cannot
+  // bleed rain onto frames or into the room.
+  const soft = parisRainSoftScratch();
+  if (!soft) return;
+  soft.filter = heavy ? "blur(0.6px)" : "blur(0.75px)";
+  soft.drawImage(ink.canvas, 0, 0);
+  soft.filter = "none";
+  soft.globalCompositeOperation = "destination-in";
+  soft.drawImage(life.masks.outdoor, 0, 0);
+  soft.globalCompositeOperation = "source-over";
+  pen.drawImage(soft.canvas, 0, 0);
 }
 
 function drawParisBeads(pen: CanvasRenderingContext2D, life: ParisLife, dt: number, amount: number, time: TimeOfDay) {
