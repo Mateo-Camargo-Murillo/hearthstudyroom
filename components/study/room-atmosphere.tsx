@@ -6,6 +6,7 @@ import { createAutumnLife, drawAutumnLife, loadAutumnMask, type AutumnLife } fro
 import { createCottageRain, drawCottageRain, gradeCottageNight, loadCottageMask, type CottageRain } from "@/components/study/cottage-atmosphere";
 import { buildOceanMasks, createOceanLife, drawOceanWeather, type OceanLife } from "@/components/study/ocean-atmosphere";
 import { buildParisMasks, createParisLife, drawParisWeather, type ParisLife } from "@/components/study/paris-atmosphere";
+import { drawGardenStyleRain, seedGardenStyleRain, type RainPlacement } from "@/components/study/garden-style-rain";
 import { atmosphereFor, lightFor, type Opening, type SkyWeather, type TimeOfDay } from "@/lib/atmosphere";
 import type { LifeMotion } from "@/components/study/midnight-life";
 
@@ -110,7 +111,24 @@ export function ExteriorWeather({
     const beads = spec.precip === "rain" && !softRain && !garden && !paris && !cottage && !autumn && !ocean ? seedBeads(spec.openings) : [];
     const libraryDrops = softRain ? seedLibraryRain(roomId) : [];
     const libraryBeads = softRain ? seedLibraryBeads(roomId) : [];
-    const gardenDrops = garden ? seedGardenRain() : [];
+    const gardenPlacement: RainPlacement = {
+      place: (drop) => {
+        drop.x = gardenSpawnX();
+        drop.y = gardenLip(drop.x) - Math.random() * 40;
+      },
+      outOfBounds: (drop) => drop.y > gardenFloor(drop.x) || drop.x < GARDEN_LEFT - 24 || drop.x > GARDEN_RIGHT + 24,
+    };
+    const gardenDrops = garden
+      ? seedGardenStyleRain((GARDEN_RIGHT - GARDEN_LEFT) * 403, {
+          place: (drop) => {
+            drop.x = gardenSpawnX();
+            const lip = gardenLip(drop.x);
+            const floor = gardenFloor(drop.x);
+            drop.y = lip + Math.random() * Math.max(12, floor - lip);
+          },
+          outOfBounds: gardenPlacement.outOfBounds,
+        })
+      : [];
     const gardenRipples = garden ? seedGardenRipples() : [];
     const gardenSplashes = garden ? seedGardenSplashes() : [];
     const flakes = spec.precip === "snow" ? seedSnow(spec.openings) : [];
@@ -172,6 +190,8 @@ export function ExteriorWeather({
         if (stopped || !masks) return;
         oceanLife = createOceanLife(masks);
         canvas.dataset.ocean = "1";
+        canvas.dataset.oceanDrops = String(oceanLife.drops.length);
+        canvas.dataset.oceanArea = String(masks.outdoorArea);
       });
     }
 
@@ -238,7 +258,9 @@ export function ExteriorWeather({
         clipGarden(view);
         const seconds = now / 1000;
         drawGardenSurface(view, gardenRipples, gardenSplashes, dt * pace, amount, timeRef.current, seconds);
-        drawGardenRain(view, gardenDrops, dt * pace, amount, timeRef.current, seconds);
+        drawGardenStyleRain(view, gardenDrops, gardenPlacement, dt * pace, amount, timeRef.current, seconds, {
+          layerKey: "japanese-garden",
+        });
         view.restore();
       }
       clipOpenings(view, spec.openings);
@@ -763,18 +785,6 @@ const GARDEN_PATH: readonly (readonly [number, number])[] = [
   [564, 474],
 ];
 
-type GardenDrop = {
-  x: number;
-  y: number;
-  speed: number;
-  length: number;
-  width: number;
-  alpha: number;
-  lean: number;
-  gate: number;
-  layer: 0 | 1 | 2;
-};
-
 type GardenRipple = { x: number; y: number; age: number; life: number; reach: number; heavyOnly: boolean };
 type GardenSplash = { x: number; y: number; age: number; life: number; spin: number; heavyOnly: boolean };
 
@@ -870,37 +880,6 @@ function gardenSpawnX() {
   return GARDEN_LEFT + Math.random() * span;
 }
 
-function seedGardenRain(): GardenDrop[] {
-  const drops: GardenDrop[] = [];
-  const add = (count: number, layer: 0 | 1 | 2) => {
-    for (let i = 0; i < count; i += 1) {
-      const far = layer === 0;
-      const near = layer === 2;
-      const wind = far ? 0.11 : near ? 0.22 : 0.16;
-      const drop: GardenDrop = {
-        x: 0,
-        y: 0,
-        speed: far ? 150 + Math.random() * 80 : near ? 320 + Math.random() * 130 : 210 + Math.random() * 90,
-        length: far ? 18 + Math.random() * 14 : near ? 40 + Math.random() * 22 : 26 + Math.random() * 16,
-        width: far ? 0.38 + Math.random() * 0.14 : near ? 0.62 + Math.random() * 0.22 : 0.46 + Math.random() * 0.16,
-        alpha: far ? 0.14 + Math.random() * 0.08 : near ? 0.24 + Math.random() * 0.1 : 0.18 + Math.random() * 0.08,
-        lean: wind + (Math.random() - 0.5) * 0.05,
-        gate: Math.random(),
-        layer,
-      };
-      drop.x = gardenSpawnX();
-      const lip = gardenLip(drop.x);
-      const floor = gardenFloor(drop.x);
-      drop.y = lip + Math.random() * Math.max(12, floor - lip);
-      drops.push(drop);
-    }
-  };
-  add(520, 0);
-  add(220, 1);
-  add(72, 2);
-  return drops;
-}
-
 function seedGardenRipples(): GardenRipple[] {
   const ripples: GardenRipple[] = [];
   for (let i = 0; i < 14; i += 1) {
@@ -937,74 +916,6 @@ function gardenInk(time: TimeOfDay, alpha: number) {
   if (time === "day") return { rgb: "34, 50, 66", alpha: Math.min(0.58, alpha * 1.25) };
   if (time === "sunset") return { rgb: "64, 48, 58", alpha: Math.min(0.5, alpha * 1.08) };
   return { rgb: "162, 182, 204", alpha: Math.min(0.38, alpha) };
-}
-
-function gardenDropVisible(drop: GardenDrop, heavy: boolean) {
-  if (heavy) return true;
-  if (drop.layer === 2) return drop.gate < 0.22;
-  if (drop.layer === 1) return drop.gate < 0.46;
-  return drop.gate < 0.52;
-}
-
-function recycleGardenDrop(drop: GardenDrop) {
-  drop.x = gardenSpawnX();
-  drop.y = gardenLip(drop.x) - Math.random() * 40;
-}
-
-let gardenRainLayer: HTMLCanvasElement | null = null;
-
-function gardenRainInk(time: TimeOfDay) {
-  if (time === "day") return "36, 52, 68";
-  if (time === "sunset") return "72, 54, 64";
-  return "170, 188, 208";
-}
-
-function drawGardenRain(pen: CanvasRenderingContext2D, drops: GardenDrop[], dt: number, amount: number, time: TimeOfDay, seconds: number) {
-  const heavy = amount > 0.7;
-  const gust = Math.sin(seconds * 0.17) * (heavy ? 0.03 : 0.012);
-  if (!gardenRainLayer) {
-    gardenRainLayer = document.createElement("canvas");
-    gardenRainLayer.width = IMAGE_W;
-    gardenRainLayer.height = IMAGE_H;
-  }
-  const inkPen = gardenRainLayer.getContext("2d");
-  if (!inkPen) return;
-  inkPen.setTransform(1, 0, 0, 1, 0, 0);
-  inkPen.clearRect(0, 0, IMAGE_W, IMAGE_H);
-  inkPen.lineCap = "round";
-  const rgb = gardenRainInk(time);
-  for (const drop of drops) {
-    if (!gardenDropVisible(drop, heavy)) continue;
-    const speed = drop.speed * (heavy ? 1.4 : 0.84);
-    const lean = drop.lean * (heavy ? 1.4 : 1) + gust;
-    drop.y += speed * dt;
-    drop.x += speed * dt * lean;
-    if (drop.y > gardenFloor(drop.x) || drop.x < GARDEN_LEFT - 24 || drop.x > GARDEN_RIGHT + 24) recycleGardenDrop(drop);
-    const len = drop.length * (heavy ? 1.22 : 0.86);
-    const x1 = drop.x;
-    const y1 = drop.y;
-    const x0 = x1 - lean * len;
-    const y0 = y1 - len;
-    const depth = drop.layer === 0 ? 0.7 : drop.layer === 2 ? 1 : 0.84;
-    const alpha = Math.min(time === "night" ? 0.26 : 0.42, drop.alpha * depth * (heavy ? 1.05 : 0.82));
-    const shade = inkPen.createLinearGradient(x0, y0, x1, y1);
-    shade.addColorStop(0, `rgba(${rgb}, 0)`);
-    shade.addColorStop(0.14, `rgba(${rgb}, ${(alpha * 0.55).toFixed(3)})`);
-    shade.addColorStop(0.55, `rgba(${rgb}, ${alpha.toFixed(3)})`);
-    shade.addColorStop(0.9, `rgba(${rgb}, ${(alpha * 0.8).toFixed(3)})`);
-    shade.addColorStop(1, `rgba(${rgb}, ${(alpha * 0.25).toFixed(3)})`);
-    inkPen.strokeStyle = shade;
-    inkPen.lineWidth = drop.width;
-    inkPen.beginPath();
-    inkPen.moveTo(x0, y0);
-    inkPen.lineTo(x1, y1);
-    inkPen.stroke();
-  }
-  pen.save();
-  pen.filter = heavy ? "blur(0.6px)" : "blur(0.75px)";
-  pen.drawImage(gardenRainLayer, 0, 0);
-  pen.filter = "none";
-  pen.restore();
 }
 
 function drawGardenSurface(
