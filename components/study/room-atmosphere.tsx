@@ -4,7 +4,7 @@ import { useEffect, useRef, type MutableRefObject, type RefObject } from "react"
 import { drawGlassDrop } from "@/components/study/glass-drop";
 import { createAutumnLife, drawAutumnLife, loadAutumnMask, type AutumnLife } from "@/components/study/autumn-atmosphere";
 import { createCottageRain, drawCottageRain, gradeCottageNight, loadCottageMask, type CottageRain } from "@/components/study/cottage-atmosphere";
-import { createOceanScene, drawOcean, releaseOcean, type OceanScene } from "@/components/study/ocean-atmosphere";
+import { buildOceanMasks, createOceanLife, drawOceanWeather, type OceanLife } from "@/components/study/ocean-atmosphere";
 import { buildParisMasks, createParisLife, drawParisWeather, type ParisLife } from "@/components/study/paris-atmosphere";
 import { atmosphereFor, lightFor, type Opening, type SkyWeather, type TimeOfDay } from "@/lib/atmosphere";
 import type { LifeMotion } from "@/components/study/midnight-life";
@@ -120,7 +120,7 @@ export function ExteriorWeather({
     let parisLife: ParisLife | null = null;
     let cottageRain: CottageRain | null = null;
     let autumnLife: AutumnLife | null = null;
-    let oceanScene: OceanScene | null = null;
+    let oceanLife: OceanLife | null = null;
     let drift: PaintedDrift | null = null;
     let snowLevel = weatherRef.current === "heavy" ? 1 : weatherRef.current === "light" ? 0.42 : 0;
     let stopped = false;
@@ -166,20 +166,20 @@ export function ExteriorWeather({
       });
     }
 
+    if (ocean) {
+      // Masks come from the day plate so rain openings stay stable across Day/Sunset/Night.
+      void buildOceanMasks("/rooms/ocean-view-day.jpg").then((masks) => {
+        if (stopped || !masks) return;
+        oceanLife = createOceanLife(masks);
+        canvas.dataset.ocean = "1";
+      });
+    }
+
     const image = new Image();
     image.src = plateSrc;
     void image.decode().then(async () => {
       if (stopped) return;
-      if (ocean) {
-        oceanScene = createOceanScene(image);
-        if (stopped) {
-          releaseOcean(oceanScene);
-          oceanScene = null;
-          return;
-        }
-        canvas.dataset.ocean = oceanScene ? "1" : "0";
-        return;
-      }
+      if (ocean) return;
       if (!garden && !paris && !cottage && !autumn) {
         exterior = library
           ? await buildLibraryExterior(image)
@@ -220,9 +220,9 @@ export function ExteriorWeather({
       view.setTransform(placed.dpr * placed.scale, 0, 0, placed.dpr * placed.scale, placed.dpr * placed.offsetX, placed.dpr * placed.offsetY);
 
       view.save();
-      if (ocean && oceanScene && pace > 0) {
-        drawOcean(view, oceanScene, dt * pace);
-        canvas.dataset.oceanClock = oceanScene.clock.toFixed(2);
+      if (ocean && oceanLife && pace > 0) {
+        drawOceanWeather(view, oceanLife, dt * pace, sky, timeRef.current, now / 1000);
+        canvas.dataset.oceanGulls = String(oceanLife.gulls.length);
       }
       if (paris && parisLife && pace > 0) {
         drawParisWeather(view, parisLife, dt * pace, sky, timeRef.current, now / 1000);
@@ -270,7 +270,6 @@ export function ExteriorWeather({
       stopped = true;
       cancelAnimationFrame(handle);
       observer.disconnect();
-      releaseOcean(oceanScene);
     };
   }, [plateSrc, roomId]);
 

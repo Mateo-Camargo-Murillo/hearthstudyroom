@@ -20,6 +20,8 @@ describe("room ambience", () => {
     expect(ambienceBed("snowy-cabin", "heavy")?.id).toBe("wind");
     expect(ambienceBed("snowy-cabin", "clear")?.id).toBe("fireplace");
     expect(ambienceBed("midnight-observatory", "light")?.id).toBe("wind");
-    expect(ambienceBed("ocean-view", "heavy")).toEqual({ id: "ocean", volume: 0.34 });
+    expect(ambienceBed("ocean-view", "clear")).toEqual({ id: "ocean", volume: 0.34 });
+    expect(ambienceBed("ocean-view", "heavy")?.id).toBe("heavy-rain");
+    expect(ambienceBed("ocean-view", "light")?.id).toBe("rain");
   });
 });
