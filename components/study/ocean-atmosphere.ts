@@ -1,5 +1,8 @@
 const IMAGE_W = 1280;
 const IMAGE_H = 720;
+const SCALE = 2;
+const SCENE_W = IMAGE_W * SCALE;
+const SCENE_H = IMAGE_H * SCALE;
 
 const MAIN_GLASS: Array<[number, number]> = [
   [690, 46],
@@ -31,6 +34,9 @@ const FRAG = `
 precision mediump float;
 uniform sampler2D uPlate;
 uniform sampler2D uGate;
+uniform sampler2D uBase;
+uniform sampler2D uDetail;
+uniform float uNight;
 uniform float uTime;
 varying vec2 vUv;
 
@@ -59,27 +65,52 @@ void main() {
   }
   float x = vUv.x * 1280.0;
   float y = (1.0 - vUv.y) * 720.0;
-  float depth = clamp((y - 292.0) / 150.0, 0.0, 1.0);
-  float nearness = depth * 0.35 + depth * depth * 0.65;
-  float n1 = noise(vec2(x * 0.016, y * 0.027) + vec2(uTime * 0.16, uTime * 0.1));
-  float n2 = noise(vec2(x * 0.037, y * 0.049) + vec2(-uTime * 0.12, uTime * 0.18));
-  float n3 = noise(vec2(x * 0.008, y * 0.014) + vec2(uTime * 0.06, -uTime * 0.045));
-  float amp = waterAmp * (1.15 + nearness * 9.2);
-  vec2 offset = vec2(
-    ((n1 - 0.5) * 1.7 + (n2 - 0.5) * 0.95) * amp,
-    ((n3 - 0.5) * 1.25 + (n1 - 0.5) * 0.75) * amp
-  );
-  float sx = clamp(x - offset.x, 0.0, 1279.0);
-  float sy = clamp(y - offset.y, 0.0, 719.0);
-  vec2 sampleUv = vec2(sx / 1280.0, 1.0 - sy / 720.0);
-  vec4 sampleGate = texture2D(uGate, sampleUv);
-  if (sampleGate.r < 0.045 || sampleGate.r < sampleGate.g) sampleUv = vUv;
-  vec4 color = texture2D(uPlate, sampleUv);
-  float bright = max(color.r, max(color.g, color.b));
-  float lit = smoothstep(0.34, 0.86, bright);
-  float shimmer = (n2 - 0.5) * lit * waterAmp * (0.05 + nearness * 0.07);
-  color.rgb += color.rgb * shimmer;
-  gl_FragColor = vec4(color.rgb, cover);
+  vec4 original = texture2D(uPlate, vUv);
+  float depth = clamp((y - 300.0) / 145.0, 0.0, 1.0);
+  float nearness = depth * 0.58 + depth * depth * 0.42;
+  float reach = (0.5 + nearness * 4.4) * waterAmp * (1.0 + uNight * 0.9);
+  float t = uTime;
+  float phase = t * 0.78 + noise(vec2(x * 0.011, y * 0.017)) * 6.283 + noise(vec2(x * 0.031, y * 0.041)) * 2.1;
+  float ax = noise(vec2(x * 0.023, y * 0.035) + vec2(t * 0.16, t * 0.05)) - 0.5;
+  float ay = noise(vec2(x * 0.02 + 9.0, y * 0.03) + vec2(-t * 0.1, t * 0.08)) - 0.5;
+  float dx = (sin(phase) * 0.32 + ax * 0.24) * reach;
+  float dy = (sin(phase * 0.57 + 0.8) * 0.34 + ay * 0.26) * reach;
+  vec2 shifted = vUv + vec2(dx / 1280.0, -dy / 720.0);
+  vec2 detailUv = (floor(shifted * vec2(2560.0, 1440.0)) + 0.5) / vec2(2560.0, 1440.0);
+  vec4 moved = texture2D(uDetail, detailUv);
+  vec3 color = original.rgb;
+  vec4 here = texture2D(uDetail, vUv);
+  if (moved.a > 0.45 && here.a > 0.45 && abs(dx) + abs(dy) > 0.02) {
+    color = original.rgb + (moved.rgb - here.rgb) * 0.42;
+  }
+  float luma = dot(original.rgb, vec3(0.299, 0.587, 0.114));
+  float darkLift = mix(1.9, 1.0, smoothstep(0.08, 0.38, luma));
+  float roll = noise(vec2(x * 0.008 - t * 0.12, y * 0.016 - t * 0.028)) - 0.5;
+  float cross = noise(vec2(x * 0.02 + t * 0.065, y * 0.033 + t * 0.04)) - 0.5;
+  float shade = roll * 0.7 + cross * 0.3;
+  color *= 1.0 + shade * (0.09 + nearness * 0.12) * waterAmp * darkLift * (1.0 + uNight * 0.7);
+  float shine = smoothstep(0.26, 0.8, luma);
+  float glintField = noise(vec2(x * 0.03 - t * 0.26, y * 0.048 + t * 0.055));
+  float glintB = noise(vec2(x * 0.052 + t * 0.17, y * 0.074 - t * 0.1));
+  float glint = (glintField - 0.5) * 0.68 + (glintB - 0.5) * 0.32;
+  color += original.rgb * shine * glint * (0.22 + nearness * 0.18) * waterAmp * darkLift;
+  color += vec3(luma) * shine * max(glint, 0.0) * (0.015 + nearness * 0.02) * waterAmp;
+  float moonlit = smoothstep(0.16, 0.56, luma);
+  color += vec3(0.68, 0.74, 0.82) * moonlit * smoothstep(0.22, 0.64, glintField) * (0.7 + nearness * 0.4) * waterAmp * uNight;
+  color += original.rgb * moonlit * glint * 1.35 * waterAmp * uNight;
+  color *= 1.0 + shade * 0.28 * waterAmp * uNight;
+  color += vec3(0.46, 0.52, 0.6) * (1.0 - moonlit) * (glint + 0.22) * (0.12 + nearness * 0.1) * waterAmp * uNight;
+  color += vec3(0.38, 0.46, 0.56) * shade * (0.14 + nearness * 0.12) * waterAmp * uNight;
+  color += (here.rgb - vec3(0.5)) * shade * (1.8 + nearness * 1.2) * waterAmp * uNight;
+  vec2 px = vec2(1.0 / 3840.0, 1.0 / 2160.0);
+  vec3 around = (
+    texture2D(uPlate, vUv + vec2(px.x, 0.0)).rgb +
+    texture2D(uPlate, vUv - vec2(px.x, 0.0)).rgb +
+    texture2D(uPlate, vUv + vec2(0.0, px.y)).rgb +
+    texture2D(uPlate, vUv - vec2(0.0, px.y)).rgb
+  ) * 0.25;
+  color += (original.rgb - around) * 0.85;
+  gl_FragColor = vec4(clamp(color, 0.0, 1.0), cover);
 }
 `;
 
@@ -88,10 +119,14 @@ export type OceanScene = {
   clock: number;
   gl: WebGLRenderingContext | null;
   timeLoc: WebGLUniformLocation | null;
+  nightLoc: WebGLUniformLocation | null;
+  night: number;
   plate: ImageData | null;
   gate: Uint8ClampedArray | null;
   water: Int32Array | null;
   frame: ImageData | null;
+  base: Uint8ClampedArray | null;
+  detail: Uint8ClampedArray | null;
 };
 
 function clipGlass(pen: CanvasRenderingContext2D) {
@@ -122,10 +157,10 @@ function waterMask(gate: Uint8ClampedArray) {
   return canvas;
 }
 
-function createGpuScene(plate: HTMLCanvasElement, gate: Uint8ClampedArray): OceanScene | null {
+function createGpuScene(plate: HTMLCanvasElement, gate: Uint8ClampedArray, surface: WaterSurface, night: number): OceanScene | null {
   const canvas = document.createElement("canvas");
-  canvas.width = IMAGE_W;
-  canvas.height = IMAGE_H;
+  canvas.width = 3200;
+  canvas.height = 1800;
   const gl = canvas.getContext("webgl", {
     alpha: true,
     premultipliedAlpha: false,
@@ -138,7 +173,7 @@ function createGpuScene(plate: HTMLCanvasElement, gate: Uint8ClampedArray): Ocea
   const program = link(gl, VERT, FRAG);
   if (!program) return null;
   gl.useProgram(program);
-  gl.viewport(0, 0, IMAGE_W, IMAGE_H);
+  gl.viewport(0, 0, canvas.width, canvas.height);
   gl.disable(gl.BLEND);
   gl.clearColor(0, 0, 0, 0);
 
@@ -158,6 +193,10 @@ function createGpuScene(plate: HTMLCanvasElement, gate: Uint8ClampedArray): Ocea
   gl.vertexAttribPointer(uv, 2, gl.FLOAT, false, 16, 8);
 
   upload(gl, program, "uPlate", 0, plate);
+  upload(gl, program, "uBase", 2, surface.base);
+  upload(gl, program, "uDetail", 3, surface.detail);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   const gateCanvas = document.createElement("canvas");
   gateCanvas.width = IMAGE_W;
   gateCanvas.height = IMAGE_H;
@@ -169,31 +208,39 @@ function createGpuScene(plate: HTMLCanvasElement, gate: Uint8ClampedArray): Ocea
   upload(gl, program, "uGate", 1, gateCanvas);
 
   const timeLoc = gl.getUniformLocation(program, "uTime");
+  const nightLoc = gl.getUniformLocation(program, "uNight");
   if (!timeLoc) return null;
   gl.uniform1f(timeLoc, 0);
-  return { canvas, clock: 0, gl, timeLoc, plate: null, gate: null, water: null, frame: null };
+  if (nightLoc) gl.uniform1f(nightLoc, night);
+  return { canvas, clock: 0, gl, timeLoc, nightLoc, night, plate: null, gate: null, water: null, frame: null, base: null, detail: null };
 }
 
-function createCpuScene(plate: ImageData, gate: Uint8ClampedArray): OceanScene | null {
+function createCpuScene(plate: ImageData, gate: Uint8ClampedArray, surface: WaterSurface, night: number): OceanScene | null {
   const canvas = document.createElement("canvas");
-  canvas.width = IMAGE_W;
-  canvas.height = IMAGE_H;
+  canvas.width = SCENE_W;
+  canvas.height = SCENE_H;
   const pen = canvas.getContext("2d");
   if (!pen) return null;
   const indices: number[] = [];
-  for (let index = 0; index < IMAGE_W * IMAGE_H; index += 1) {
-    const offset = index * 4;
-    if (gate[offset] >= 8 && gate[offset] >= gate[offset + 1]) indices.push(index);
+  for (let y = 0; y < SCENE_H; y += 1) {
+    for (let x = 0; x < SCENE_W; x += 1) {
+      if (!waterAt(gate, x, y)) continue;
+      indices.push(y * SCENE_W + x);
+    }
   }
   const scene: OceanScene = {
     canvas,
     clock: 0,
     gl: null,
     timeLoc: null,
+    nightLoc: null,
+    night,
     plate,
     gate,
     water: Int32Array.from(indices),
-    frame: pen.createImageData(IMAGE_W, IMAGE_H),
+    frame: pen.createImageData(SCENE_W, SCENE_H),
+    base: surface.baseData,
+    detail: surface.detailData,
   };
   (scene as OceanScene & { mask?: HTMLCanvasElement }).mask = waterMask(gate);
   return scene;
@@ -201,15 +248,170 @@ function createCpuScene(plate: ImageData, gate: Uint8ClampedArray): OceanScene |
 
 export function createOceanScene(image: HTMLImageElement): OceanScene | null {
   const plate = document.createElement("canvas");
-  plate.width = IMAGE_W;
-  plate.height = IMAGE_H;
+  plate.width = SCENE_W;
+  plate.height = SCENE_H;
   const pen = plate.getContext("2d", { willReadFrequently: true });
   if (!pen) return null;
-  pen.drawImage(image, 0, 0, IMAGE_W, IMAGE_H);
-  const frame = pen.getImageData(0, 0, IMAGE_W, IMAGE_H);
-  const gate = buildGate(frame.data);
+  pen.drawImage(image, 0, 0, SCENE_W, SCENE_H);
+  const frame = pen.getImageData(0, 0, SCENE_W, SCENE_H);
+  const small = document.createElement("canvas");
+  small.width = IMAGE_W;
+  small.height = IMAGE_H;
+  const smallPen = small.getContext("2d", { willReadFrequently: true });
+  if (!smallPen) return null;
+  smallPen.drawImage(image, 0, 0, IMAGE_W, IMAGE_H);
+  const sample = smallPen.getImageData(0, 0, IMAGE_W, IMAGE_H);
+  const gate = buildGate(sample.data);
+  const surface = buildSurface(frame.data, gate);
   pen.putImageData(frame, 0, 0);
-  return createGpuScene(plate, gate) ?? createCpuScene(frame, gate);
+  const night = plateNight(sample.data);
+  const sharp = document.createElement("canvas");
+  sharp.width = image.naturalWidth || SCENE_W;
+  sharp.height = image.naturalHeight || SCENE_H;
+  const sharpPen = sharp.getContext("2d");
+  if (sharpPen) sharpPen.drawImage(image, 0, 0);
+  return createGpuScene(sharpPen ? sharp : plate, gate, surface, night) ?? createCpuScene(frame, gate, surface, night);
+}
+
+function waterAt(gate: Uint8ClampedArray, x: number, y: number) {
+  const gx = Math.min(IMAGE_W - 1, Math.floor((x * IMAGE_W) / SCENE_W));
+  const gy = Math.min(IMAGE_H - 1, Math.floor((y * IMAGE_H) / SCENE_H));
+  const offset = (gy * IMAGE_W + gx) * 4;
+  return gate[offset] >= 8 && gate[offset] >= gate[offset + 1];
+}
+
+function gateAt(gate: Uint8ClampedArray, x: number, y: number) {
+  const gx = Math.min(IMAGE_W - 1, Math.floor((x * IMAGE_W) / SCENE_W));
+  const gy = Math.min(IMAGE_H - 1, Math.floor((y * IMAGE_H) / SCENE_H));
+  return (gy * IMAGE_W + gx) * 4;
+}
+
+function plateNight(pixels: Uint8ClampedArray) {
+  let sum = 0;
+  let count = 0;
+  for (let y = 70; y < 220; y += 4) {
+    for (let x = 760; x < 1120; x += 4) {
+      const offset = (y * IMAGE_W + x) * 4;
+      sum += (pixels[offset] + pixels[offset + 1] + pixels[offset + 2]) / 3;
+      count += 1;
+    }
+  }
+  return count > 0 && sum / count < 90 ? 1 : 0;
+}
+
+type WaterSurface = {
+  base: HTMLCanvasElement;
+  detail: HTMLCanvasElement;
+  baseData: Uint8ClampedArray;
+  detailData: Uint8ClampedArray;
+};
+
+function buildSurface(pixels: Uint8ClampedArray, gate: Uint8ClampedArray): WaterSurface {
+  const blurred = blurPlate(pixels);
+  const baseData = new Uint8ClampedArray(pixels.length);
+  const detailData = new Uint8ClampedArray(pixels.length);
+  for (let index = 0; index < SCENE_W * SCENE_H; index += 1) {
+    const offset = index * 4;
+    const x = index % SCENE_W;
+    const y = (index / SCENE_W) | 0;
+    const water = waterAt(gate, x, y);
+    if (!water) {
+      baseData[offset] = pixels[offset];
+      baseData[offset + 1] = pixels[offset + 1];
+      baseData[offset + 2] = pixels[offset + 2];
+      baseData[offset + 3] = 255;
+      detailData[offset + 3] = 0;
+      continue;
+    }
+    for (let channel = 0; channel < 3; channel += 1) {
+      const soft = blurred[index * 3 + channel];
+      baseData[offset + channel] = Math.max(0, Math.min(255, Math.round(soft)));
+      detailData[offset + channel] = Math.max(0, Math.min(255, Math.round(pixels[offset + channel] - soft + 128)));
+    }
+    baseData[offset + 3] = 255;
+    detailData[offset + 3] = 255;
+  }
+  return {
+    base: canvasFrom(baseData),
+    detail: canvasFrom(detailData),
+    baseData,
+    detailData,
+  };
+}
+
+function canvasFrom(data: Uint8ClampedArray) {
+  const canvas = document.createElement("canvas");
+  canvas.width = SCENE_W;
+  canvas.height = SCENE_H;
+  const pen = canvas.getContext("2d");
+  if (pen) {
+    const copy = new Uint8ClampedArray(data.length);
+    copy.set(data);
+    pen.putImageData(new ImageData(copy, SCENE_W, SCENE_H), 0, 0);
+  }
+  return canvas;
+}
+
+function blurPlate(pixels: Uint8ClampedArray) {
+  const radius = 6 * SCALE;
+  const horizontal = new Float32Array(SCENE_W * SCENE_H * 3);
+  const blurred = new Float32Array(SCENE_W * SCENE_H * 3);
+  for (let y = 0; y < SCENE_H; y += 1) {
+    for (let x = 0; x < SCENE_W; x += 1) {
+      let red = 0;
+      let green = 0;
+      let blue = 0;
+      let count = 0;
+      for (let dx = -radius; dx <= radius; dx += 1) {
+        const xx = Math.max(0, Math.min(SCENE_W - 1, x + dx));
+        const offset = (y * SCENE_W + xx) * 4;
+        red += pixels[offset];
+        green += pixels[offset + 1];
+        blue += pixels[offset + 2];
+        count += 1;
+      }
+      const out = (y * SCENE_W + x) * 3;
+      horizontal[out] = red / count;
+      horizontal[out + 1] = green / count;
+      horizontal[out + 2] = blue / count;
+    }
+  }
+  for (let y = 0; y < SCENE_H; y += 1) {
+    for (let x = 0; x < SCENE_W; x += 1) {
+      let red = 0;
+      let green = 0;
+      let blue = 0;
+      let count = 0;
+      for (let dy = -radius; dy <= radius; dy += 1) {
+        const yy = Math.max(0, Math.min(SCENE_H - 1, y + dy));
+        const offset = (yy * SCENE_W + x) * 3;
+        red += horizontal[offset];
+        green += horizontal[offset + 1];
+        blue += horizontal[offset + 2];
+        count += 1;
+      }
+      const out = (y * SCENE_W + x) * 3;
+      blurred[out] = red / count;
+      blurred[out + 1] = green / count;
+      blurred[out + 2] = blue / count;
+    }
+  }
+  return blurred;
+}
+
+function sampleDetail(detail: Uint8ClampedArray, x: number, y: number, out: Float32Array) {
+  const offset = sampleOffset(Math.round(x), Math.round(y));
+  if (detail[offset + 3] < 128) return false;
+  out[0] = detail[offset];
+  out[1] = detail[offset + 1];
+  out[2] = detail[offset + 2];
+  return true;
+}
+
+function sampleOffset(x: number, y: number) {
+  const xx = Math.max(0, Math.min(SCENE_W - 1, x));
+  const yy = Math.max(0, Math.min(SCENE_H - 1, y));
+  return (yy * SCENE_W + xx) * 4;
 }
 
 function hash(x: number, y: number) {
@@ -236,49 +438,66 @@ function drawCpuOcean(scene: OceanScene) {
   const gate = scene.gate;
   const water = scene.water;
   const frame = scene.frame;
+  const base = scene.base;
+  const detail = scene.detail;
   const pen = scene.canvas.getContext("2d");
-  if (!plate || !gate || !water || !frame || !pen) return;
+  if (!plate || !gate || !water || !frame || !base || !detail || !pen) return;
   frame.data.fill(0);
   const time = scene.clock;
+  const sampled = new Float32Array(3);
   for (let i = 0; i < water.length; i += 1) {
     const index = water[i];
-    const x = index % IMAGE_W;
-    const y = (index / IMAGE_W) | 0;
+    const x = index % SCENE_W;
+    const y = (index / SCENE_W) | 0;
     const offset = index * 4;
-    const waterAmp = gate[offset] / 255;
-    const depth = Math.min(1, Math.max(0, (y - 292) / 150));
-    const nearness = depth * 0.35 + depth * depth * 0.65;
-    const n1 = noise(x * 0.016 + time * 0.16, y * 0.027 + time * 0.1);
-    const n2 = noise(x * 0.037 - time * 0.12, y * 0.049 + time * 0.18);
-    const n3 = noise(x * 0.008 + time * 0.06, y * 0.014 - time * 0.045);
-    const amp = waterAmp * (1.15 + nearness * 9.2);
-    const ox = ((n1 - 0.5) * 1.7 + (n2 - 0.5) * 0.95) * amp;
-    const oy = ((n3 - 0.5) * 1.25 + (n1 - 0.5) * 0.75) * amp;
-    let sx = Math.max(0, Math.min(IMAGE_W - 1, Math.round(x - ox)));
-    let sy = Math.max(0, Math.min(IMAGE_H - 1, Math.round(y - oy)));
-    let src = sy * IMAGE_W + sx;
-    if (gate[src * 4] < 12 || gate[src * 4] < gate[src * 4 + 1]) {
-      sx = x;
-      sy = y;
-      src = index;
+    const px = x / SCALE;
+    const py = y / SCALE;
+    const gateOffset = gateAt(gate, x, y);
+    const waterAmp = gate[gateOffset] / 255;
+    const depth = Math.min(1, Math.max(0, (py - 300) / 145));
+    const nearness = depth * 0.58 + depth * depth * 0.42;
+    const reach = (0.5 + nearness * 4.4) * waterAmp * (1 + scene.night * 0.9);
+    const phase = time * 0.78 + noise(px * 0.011, py * 0.017) * 6.283 + noise(px * 0.031, py * 0.041) * 2.1;
+    const ax = noise(px * 0.023 + time * 0.16, py * 0.035 + time * 0.05) - 0.5;
+    const ay = noise(px * 0.02 + 9 - time * 0.1, py * 0.03 + time * 0.08) - 0.5;
+    const dx = (Math.sin(phase) * 0.32 + ax * 0.24) * reach;
+    const dy = (Math.sin(phase * 0.57 + 0.8) * 0.34 + ay * 0.26) * reach;
+    let red = plate.data[offset];
+    let green = plate.data[offset + 1];
+    let blue = plate.data[offset + 2];
+    if (Math.abs(dx) + Math.abs(dy) > 0.02 && sampleDetail(detail, x + dx * SCALE, y + dy * SCALE, sampled)) {
+      red = plate.data[offset] + (sampled[0] - detail[offset]) * 0.42;
+      green = plate.data[offset + 1] + (sampled[1] - detail[offset + 1]) * 0.42;
+      blue = plate.data[offset + 2] + (sampled[2] - detail[offset + 2]) * 0.42;
     }
-    const from = src * 4;
-    const bright = Math.max(plate.data[from], plate.data[from + 1], plate.data[from + 2]) / 255;
-    const lit = bright <= 0.34 ? 0 : bright >= 0.86 ? 1 : (bright - 0.34) / 0.52;
-    const shimmer = (n2 - 0.5) * lit * waterAmp * (0.05 + nearness * 0.07);
-    const gain = 1 + shimmer;
-    frame.data[offset] = Math.max(0, Math.min(255, plate.data[from] * gain));
-    frame.data[offset + 1] = Math.max(0, Math.min(255, plate.data[from + 1] * gain));
-    frame.data[offset + 2] = Math.max(0, Math.min(255, plate.data[from + 2] * gain));
-    frame.data[offset + 3] = gate[offset + 2];
+    const luma = (plate.data[offset] * 0.299 + plate.data[offset + 1] * 0.587 + plate.data[offset + 2] * 0.114) / 255;
+    const darkLift = luma >= 0.38 ? 1 : luma <= 0.08 ? 1.9 : 1.9 - ((luma - 0.08) / 0.3) * 0.9;
+    const roll = noise(px * 0.008 - time * 0.12, py * 0.016 - time * 0.028) - 0.5;
+    const cross = noise(px * 0.02 + time * 0.065, py * 0.033 + time * 0.04) - 0.5;
+    const shade = roll * 0.7 + cross * 0.3;
+    const gain = 1 + shade * (0.09 + nearness * 0.12) * waterAmp * darkLift * (1 + scene.night * 0.7);
+    const shineT = luma <= 0.26 ? 0 : luma >= 0.8 ? 1 : (luma - 0.26) / 0.54;
+    const shine = shineT * shineT * (3 - 2 * shineT);
+    const glintField = noise(px * 0.03 - time * 0.26, py * 0.048 + time * 0.055);
+    const glintB = noise(px * 0.052 + time * 0.17, py * 0.074 - time * 0.1);
+    const glint = (glintField - 0.5) * 0.68 + (glintB - 0.5) * 0.32;
+    const highlight = shine * glint * (0.22 + nearness * 0.18) * waterAmp * darkLift;
+    const lift = luma * shine * Math.max(glint, 0) * (0.015 + nearness * 0.02) * waterAmp;
+    const moonT = luma <= 0.16 ? 0 : luma >= 0.56 ? 1 : (luma - 0.16) / 0.4;
+    const moonlit = scene.night ? moonT * moonT * (3 - 2 * moonT) : 0;
+    const sparkleT3 = glintField <= 0.24 ? 0 : glintField >= 0.66 ? 1 : (glintField - 0.24) / 0.42;
+    const sparkle = moonlit * sparkleT3 * sparkleT3 * (3 - 2 * sparkleT3) * (0.7 + nearness * 0.4) * waterAmp * scene.night;
+    const moonGain = 1 + moonlit * glint * 1.35 * waterAmp * scene.night;
+    const nightShade = 1 + shade * 0.28 * waterAmp * scene.night;
+    const darkShimmer = (1 - moonlit) * (glint + 0.22) * (0.12 + nearness * 0.1) * waterAmp * scene.night;
+    const nightRoll = shade * (0.14 + nearness * 0.12) * waterAmp * scene.night;
+    const detailRoll = shade * (1.8 + nearness * 1.2) * waterAmp * scene.night;
+    frame.data[offset] = Math.max(0, Math.min(255, ((red * gain + plate.data[offset] * highlight) * moonGain + lift * 255 + 173 * sparkle + 117 * darkShimmer + 97 * nightRoll + ((detail[offset] - 128) / 255) * detailRoll * 255) * nightShade));
+    frame.data[offset + 1] = Math.max(0, Math.min(255, ((green * gain + plate.data[offset + 1] * highlight) * moonGain + lift * 255 + 189 * sparkle + 133 * darkShimmer + 117 * nightRoll + ((detail[offset + 1] - 128) / 255) * detailRoll * 255) * nightShade));
+    frame.data[offset + 2] = Math.max(0, Math.min(255, ((blue * gain + plate.data[offset + 2] * highlight) * moonGain + lift * 255 + 209 * sparkle + 153 * darkShimmer + 143 * nightRoll + ((detail[offset + 2] - 128) / 255) * detailRoll * 255) * nightShade));
+    frame.data[offset + 3] = gate[gateOffset + 2];
   }
   pen.putImageData(frame, 0, 0);
-  const mask = (scene as OceanScene & { mask?: HTMLCanvasElement }).mask;
-  if (mask) {
-    pen.globalCompositeOperation = "destination-in";
-    pen.drawImage(mask, 0, 0);
-    pen.globalCompositeOperation = "source-over";
-  }
 }
 
 export function drawOcean(pen: CanvasRenderingContext2D, scene: OceanScene, dt: number) {
@@ -293,6 +512,9 @@ export function drawOcean(pen: CanvasRenderingContext2D, scene: OceanScene, dt: 
   }
   pen.save();
   clipGlass(pen);
+  pen.imageSmoothingEnabled = true;
+  pen.imageSmoothingQuality = "high";
+  pen.globalAlpha = 1;
   pen.drawImage(scene.canvas, 0, 0, IMAGE_W, IMAGE_H);
   pen.restore();
 }
@@ -361,7 +583,7 @@ function buildGate(pixels: Uint8ClampedArray) {
         sky[index] = 1;
         skyLum += (red + green + blue) / 3;
         skyCount += 1;
-      } else if (y > horizon + 5 && blue > red + 8 && blue > 42 && green > 30 && green < blue + 48) {
+      } else if (y > horizon + 5 && blue > red + 4 && blue > 18 && green > 12 && green < blue + 58) {
         water[index] = 1;
       }
     }
