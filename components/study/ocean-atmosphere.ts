@@ -1,5 +1,3 @@
-import type { TimeOfDay } from "@/lib/atmosphere";
-
 const IMAGE_W = 1280;
 const IMAGE_H = 720;
 
@@ -19,42 +17,90 @@ const MAIN_GLASS: Array<[number, number]> = [
   [686, 170],
 ];
 
+const VERT = `
+attribute vec2 aPos;
+attribute vec2 aUv;
+varying vec2 vUv;
+void main() {
+  vUv = aUv;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}
+`;
+
+const FRAG = `
+precision mediump float;
+uniform sampler2D uPlate;
+uniform sampler2D uGate;
+uniform float uTime;
+varying vec2 vUv;
+
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash(i);
+  float b = hash(i + vec2(1.0, 0.0));
+  float c = hash(i + vec2(0.0, 1.0));
+  float d = hash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+void main() {
+  vec4 gate = texture2D(uGate, vUv);
+  float waterAmp = gate.r;
+  float cover = gate.b;
+  if (cover < 0.004 || waterAmp < gate.g) {
+    gl_FragColor = vec4(0.0);
+    return;
+  }
+  float x = vUv.x * 1280.0;
+  float y = (1.0 - vUv.y) * 720.0;
+  float depth = clamp((y - 292.0) / 150.0, 0.0, 1.0);
+  float nearness = depth * 0.35 + depth * depth * 0.65;
+  float n1 = noise(vec2(x * 0.016, y * 0.027) + vec2(uTime * 0.16, uTime * 0.1));
+  float n2 = noise(vec2(x * 0.037, y * 0.049) + vec2(-uTime * 0.12, uTime * 0.18));
+  float n3 = noise(vec2(x * 0.008, y * 0.014) + vec2(uTime * 0.06, -uTime * 0.045));
+  float amp = waterAmp * (1.15 + nearness * 9.2);
+  vec2 offset = vec2(
+    ((n1 - 0.5) * 1.7 + (n2 - 0.5) * 0.95) * amp,
+    ((n3 - 0.5) * 1.25 + (n1 - 0.5) * 0.75) * amp
+  );
+  float sx = clamp(x - offset.x, 0.0, 1279.0);
+  float sy = clamp(y - offset.y, 0.0, 719.0);
+  vec2 sampleUv = vec2(sx / 1280.0, 1.0 - sy / 720.0);
+  vec4 sampleGate = texture2D(uGate, sampleUv);
+  if (sampleGate.r < 0.045 || sampleGate.r < sampleGate.g) sampleUv = vUv;
+  vec4 color = texture2D(uPlate, sampleUv);
+  float bright = max(color.r, max(color.g, color.b));
+  float lit = smoothstep(0.34, 0.86, bright);
+  float shimmer = (n2 - 0.5) * lit * waterAmp * (0.05 + nearness * 0.07);
+  color.rgb += color.rgb * shimmer;
+  gl_FragColor = vec4(color.rgb, cover);
+}
+`;
+
 export type OceanScene = {
   canvas: HTMLCanvasElement;
-  mask: HTMLCanvasElement;
   clock: number;
+  gl: WebGLRenderingContext | null;
+  timeLoc: WebGLUniformLocation | null;
+  plate: ImageData | null;
+  gate: Uint8ClampedArray | null;
+  water: Int32Array | null;
+  frame: ImageData | null;
 };
 
-type OceanTint = {
-  crest: string;
-  trough: string;
-  ripple: string;
-  reflect: string;
-};
-
-function tintFor(time: TimeOfDay): OceanTint {
-  if (time === "night") {
-    return {
-      crest: "186, 210, 228",
-      trough: "8, 18, 36",
-      ripple: "210, 224, 236",
-      reflect: "rgba(214, 226, 238, 0.34)",
-    };
-  }
-  if (time === "day") {
-    return {
-      crest: "236, 246, 248",
-      trough: "28, 72, 92",
-      ripple: "244, 250, 252",
-      reflect: "rgba(255, 252, 240, 0.32)",
-    };
-  }
-  return {
-    crest: "255, 220, 176",
-    trough: "62, 42, 48",
-    ripple: "255, 232, 198",
-    reflect: "rgba(255, 196, 132, 0.34)",
-  };
+function clipGlass(pen: CanvasRenderingContext2D) {
+  pen.beginPath();
+  pen.moveTo(MAIN_GLASS[0][0], MAIN_GLASS[0][1]);
+  for (let i = 1; i < MAIN_GLASS.length; i += 1) pen.lineTo(MAIN_GLASS[i][0], MAIN_GLASS[i][1]);
+  pen.closePath();
+  pen.rect(554, 52, 72, 356);
+  pen.clip();
 }
 
 function waterMask(gate: Uint8ClampedArray) {
@@ -76,6 +122,83 @@ function waterMask(gate: Uint8ClampedArray) {
   return canvas;
 }
 
+function createGpuScene(plate: HTMLCanvasElement, gate: Uint8ClampedArray): OceanScene | null {
+  const canvas = document.createElement("canvas");
+  canvas.width = IMAGE_W;
+  canvas.height = IMAGE_H;
+  const gl = canvas.getContext("webgl", {
+    alpha: true,
+    premultipliedAlpha: false,
+    antialias: false,
+    depth: false,
+    stencil: false,
+    preserveDrawingBuffer: true,
+  });
+  if (!gl) return null;
+  const program = link(gl, VERT, FRAG);
+  if (!program) return null;
+  gl.useProgram(program);
+  gl.viewport(0, 0, IMAGE_W, IMAGE_H);
+  gl.disable(gl.BLEND);
+  gl.clearColor(0, 0, 0, 0);
+
+  const buffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+    -1, -1, 0, 0,
+    1, -1, 1, 0,
+    -1, 1, 0, 1,
+    1, 1, 1, 1,
+  ]), gl.STATIC_DRAW);
+  const pos = gl.getAttribLocation(program, "aPos");
+  const uv = gl.getAttribLocation(program, "aUv");
+  gl.enableVertexAttribArray(pos);
+  gl.vertexAttribPointer(pos, 2, gl.FLOAT, false, 16, 0);
+  gl.enableVertexAttribArray(uv);
+  gl.vertexAttribPointer(uv, 2, gl.FLOAT, false, 16, 8);
+
+  upload(gl, program, "uPlate", 0, plate);
+  const gateCanvas = document.createElement("canvas");
+  gateCanvas.width = IMAGE_W;
+  gateCanvas.height = IMAGE_H;
+  const gatePen = gateCanvas.getContext("2d");
+  if (!gatePen) return null;
+  const gatePixels = new Uint8ClampedArray(gate.length);
+  gatePixels.set(gate);
+  gatePen.putImageData(new ImageData(gatePixels, IMAGE_W, IMAGE_H), 0, 0);
+  upload(gl, program, "uGate", 1, gateCanvas);
+
+  const timeLoc = gl.getUniformLocation(program, "uTime");
+  if (!timeLoc) return null;
+  gl.uniform1f(timeLoc, 0);
+  return { canvas, clock: 0, gl, timeLoc, plate: null, gate: null, water: null, frame: null };
+}
+
+function createCpuScene(plate: ImageData, gate: Uint8ClampedArray): OceanScene | null {
+  const canvas = document.createElement("canvas");
+  canvas.width = IMAGE_W;
+  canvas.height = IMAGE_H;
+  const pen = canvas.getContext("2d");
+  if (!pen) return null;
+  const indices: number[] = [];
+  for (let index = 0; index < IMAGE_W * IMAGE_H; index += 1) {
+    const offset = index * 4;
+    if (gate[offset] >= 8 && gate[offset] >= gate[offset + 1]) indices.push(index);
+  }
+  const scene: OceanScene = {
+    canvas,
+    clock: 0,
+    gl: null,
+    timeLoc: null,
+    plate,
+    gate,
+    water: Int32Array.from(indices),
+    frame: pen.createImageData(IMAGE_W, IMAGE_H),
+  };
+  (scene as OceanScene & { mask?: HTMLCanvasElement }).mask = waterMask(gate);
+  return scene;
+}
+
 export function createOceanScene(image: HTMLImageElement): OceanScene | null {
   const plate = document.createElement("canvas");
   plate.width = IMAGE_W;
@@ -85,102 +208,89 @@ export function createOceanScene(image: HTMLImageElement): OceanScene | null {
   pen.drawImage(image, 0, 0, IMAGE_W, IMAGE_H);
   const frame = pen.getImageData(0, 0, IMAGE_W, IMAGE_H);
   const gate = buildGate(frame.data);
-  const canvas = document.createElement("canvas");
-  canvas.width = IMAGE_W;
-  canvas.height = IMAGE_H;
-  if (!canvas.getContext("2d")) return null;
-  return { canvas, mask: waterMask(gate), clock: 0 };
+  pen.putImageData(frame, 0, 0);
+  return createGpuScene(plate, gate) ?? createCpuScene(frame, gate);
 }
 
-function clipGlass(pen: CanvasRenderingContext2D) {
-  pen.beginPath();
-  pen.moveTo(MAIN_GLASS[0][0], MAIN_GLASS[0][1]);
-  for (let i = 1; i < MAIN_GLASS.length; i += 1) pen.lineTo(MAIN_GLASS[i][0], MAIN_GLASS[i][1]);
-  pen.closePath();
-  pen.rect(554, 52, 72, 356);
-  pen.clip();
+function hash(x: number, y: number) {
+  const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+  return n - Math.floor(n);
 }
 
-function swellY(x: number, base: number, clock: number, depth: number, index: number) {
-  const travel = clock * (0.34 + depth * 0.42) + index * 0.85;
-  const amp = 1.6 + depth * 5.2;
-  return base
-    + Math.sin(x * 0.012 + travel) * amp
-    + Math.sin(x * 0.027 - travel * 0.72 + index) * amp * 0.38
-    + Math.sin(x * 0.006 + clock * 0.18 + index * 0.4) * amp * 0.22;
+function noise(x: number, y: number) {
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const fx = x - x0;
+  const fy = y - y0;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+  const a = hash(x0, y0);
+  const b = hash(x0 + 1, y0);
+  const c = hash(x0, y0 + 1);
+  const d = hash(x0 + 1, y0 + 1);
+  return (a + (b - a) * sx) * (1 - sy) + (c + (d - c) * sx) * sy;
 }
 
-function drawSwells(pen: CanvasRenderingContext2D, clock: number, time: TimeOfDay) {
-  const tint = tintFor(time);
-  pen.lineCap = "round";
-  pen.lineJoin = "round";
-  for (let index = 0; index < 16; index += 1) {
-    const depth = index / 15;
-    const span = 168;
-    const base = 296 + ((index * 11.4 + clock * (7.5 + depth * 9)) % span);
-    if (base > 468) continue;
-    const fade = Math.min(1, (base - 292) / 18) * Math.min(1, (466 - base) / 22);
-    if (fade <= 0.02) continue;
-    pen.beginPath();
-    for (let x = 542; x <= 1204; x += 7) {
-      const y = swellY(x, base, clock, depth, index);
-      if (x === 542) pen.moveTo(x, y);
-      else pen.lineTo(x, y);
+function drawCpuOcean(scene: OceanScene) {
+  const plate = scene.plate;
+  const gate = scene.gate;
+  const water = scene.water;
+  const frame = scene.frame;
+  const pen = scene.canvas.getContext("2d");
+  if (!plate || !gate || !water || !frame || !pen) return;
+  frame.data.fill(0);
+  const time = scene.clock;
+  for (let i = 0; i < water.length; i += 1) {
+    const index = water[i];
+    const x = index % IMAGE_W;
+    const y = (index / IMAGE_W) | 0;
+    const offset = index * 4;
+    const waterAmp = gate[offset] / 255;
+    const depth = Math.min(1, Math.max(0, (y - 292) / 150));
+    const nearness = depth * 0.35 + depth * depth * 0.65;
+    const n1 = noise(x * 0.016 + time * 0.16, y * 0.027 + time * 0.1);
+    const n2 = noise(x * 0.037 - time * 0.12, y * 0.049 + time * 0.18);
+    const n3 = noise(x * 0.008 + time * 0.06, y * 0.014 - time * 0.045);
+    const amp = waterAmp * (1.15 + nearness * 9.2);
+    const ox = ((n1 - 0.5) * 1.7 + (n2 - 0.5) * 0.95) * amp;
+    const oy = ((n3 - 0.5) * 1.25 + (n1 - 0.5) * 0.75) * amp;
+    let sx = Math.max(0, Math.min(IMAGE_W - 1, Math.round(x - ox)));
+    let sy = Math.max(0, Math.min(IMAGE_H - 1, Math.round(y - oy)));
+    let src = sy * IMAGE_W + sx;
+    if (gate[src * 4] < 12 || gate[src * 4] < gate[src * 4 + 1]) {
+      sx = x;
+      sy = y;
+      src = index;
     }
-    pen.strokeStyle = `rgba(${tint.trough}, ${(0.16 + depth * 0.12) * fade})`;
-    pen.lineWidth = 2.4 + depth * 2.6;
-    pen.stroke();
-    pen.beginPath();
-    for (let x = 542; x <= 1204; x += 7) {
-      const y = swellY(x, base, clock, depth, index) - (1.1 + depth * 1.4);
-      if (x === 542) pen.moveTo(x, y);
-      else pen.lineTo(x, y);
-    }
-    pen.strokeStyle = `rgba(${tint.crest}, ${(0.28 + depth * 0.28) * fade})`;
-    pen.lineWidth = 1.3 + depth * 1.8;
-    pen.stroke();
+    const from = src * 4;
+    const bright = Math.max(plate.data[from], plate.data[from + 1], plate.data[from + 2]) / 255;
+    const lit = bright <= 0.34 ? 0 : bright >= 0.86 ? 1 : (bright - 0.34) / 0.52;
+    const shimmer = (n2 - 0.5) * lit * waterAmp * (0.05 + nearness * 0.07);
+    const gain = 1 + shimmer;
+    frame.data[offset] = Math.max(0, Math.min(255, plate.data[from] * gain));
+    frame.data[offset + 1] = Math.max(0, Math.min(255, plate.data[from + 1] * gain));
+    frame.data[offset + 2] = Math.max(0, Math.min(255, plate.data[from + 2] * gain));
+    frame.data[offset + 3] = gate[offset + 2];
   }
-
-  for (let index = 0; index < 26; index += 1) {
-    const depth = (index % 8) / 7;
-    const x = 548 + ((index * 29 + clock * (10 + depth * 16)) % 650);
-    const y = 312 + depth * 138 + Math.sin(clock * 0.9 + index * 0.7) * (1.2 + depth * 2.2);
-    const width = 16 + depth * 18;
-    pen.beginPath();
-    pen.moveTo(x, y);
-    pen.quadraticCurveTo(x + width * 0.5, y - 1.4 - depth * 1.6, x + width, y + Math.sin(clock + index) * 0.6);
-    pen.strokeStyle = `rgba(${tint.ripple}, ${0.16 + depth * 0.18})`;
-    pen.lineWidth = 1 + depth * 0.6;
-    pen.stroke();
+  pen.putImageData(frame, 0, 0);
+  const mask = (scene as OceanScene & { mask?: HTMLCanvasElement }).mask;
+  if (mask) {
+    pen.globalCompositeOperation = "destination-in";
+    pen.drawImage(mask, 0, 0);
+    pen.globalCompositeOperation = "source-over";
   }
-
-  const slide = Math.sin(clock * 0.32) * 36 + Math.sin(clock * 0.13) * 14;
-  const glow = pen.createLinearGradient(740 + slide, 324, 1010 + slide, 448);
-  glow.addColorStop(0, "rgba(255,255,255,0)");
-  glow.addColorStop(0.48, tint.reflect);
-  glow.addColorStop(1, "rgba(255,255,255,0)");
-  pen.globalAlpha = 0.55 + Math.sin(clock * 0.48) * 0.12;
-  pen.fillStyle = glow;
-  pen.fillRect(690, 318, 480, 150);
-  pen.globalAlpha = 1;
 }
 
-export function drawOcean(pen: CanvasRenderingContext2D, scene: OceanScene, dt: number, time: TimeOfDay = "sunset") {
+export function drawOcean(pen: CanvasRenderingContext2D, scene: OceanScene, dt: number) {
   scene.clock += dt;
-  const layer = scene.canvas.getContext("2d");
-  if (!layer) return;
-  layer.setTransform(1, 0, 0, 1, 0, 0);
-  layer.globalAlpha = 1;
-  layer.globalCompositeOperation = "source-over";
-  layer.clearRect(0, 0, IMAGE_W, IMAGE_H);
-  layer.save();
-  clipGlass(layer);
-  drawSwells(layer, scene.clock, time);
-  layer.restore();
-  layer.globalCompositeOperation = "destination-in";
-  layer.drawImage(scene.mask, 0, 0);
-  layer.globalCompositeOperation = "source-over";
-
+  if (scene.gl && scene.timeLoc) {
+    const { gl } = scene;
+    gl.uniform1f(scene.timeLoc, scene.clock);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  } else {
+    drawCpuOcean(scene);
+  }
   pen.save();
   clipGlass(pen);
   pen.drawImage(scene.canvas, 0, 0, IMAGE_W, IMAGE_H);
@@ -188,11 +298,44 @@ export function drawOcean(pen: CanvasRenderingContext2D, scene: OceanScene, dt: 
 }
 
 export function releaseOcean(scene: OceanScene | null) {
+  scene?.gl?.getExtension("WEBGL_lose_context")?.loseContext();
   if (!scene) return;
   scene.canvas.width = 0;
   scene.canvas.height = 0;
-  scene.mask.width = 0;
-  scene.mask.height = 0;
+}
+
+function upload(gl: WebGLRenderingContext, program: WebGLProgram, name: string, unit: number, source: HTMLCanvasElement) {
+  const texture = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0 + unit);
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+  gl.uniform1i(gl.getUniformLocation(program, name), unit);
+}
+
+function link(gl: WebGLRenderingContext, vert: string, frag: string) {
+  const program = gl.createProgram();
+  const vs = shader(gl, gl.VERTEX_SHADER, vert);
+  const fs = shader(gl, gl.FRAGMENT_SHADER, frag);
+  if (!program || !vs || !fs) return null;
+  gl.attachShader(program, vs);
+  gl.attachShader(program, fs);
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+  return program;
+}
+
+function shader(gl: WebGLRenderingContext, type: number, source: string) {
+  const compiled = gl.createShader(type);
+  if (!compiled) return null;
+  gl.shaderSource(compiled, source);
+  gl.compileShader(compiled);
+  if (!gl.getShaderParameter(compiled, gl.COMPILE_STATUS)) return null;
+  return compiled;
 }
 
 function buildGate(pixels: Uint8ClampedArray) {
