@@ -29,6 +29,9 @@ const MAIN_GLASS: ReadonlyArray<readonly [number, number]> = [
 /** Narrow side pane left of the curtain post. */
 const SIDE_GLASS: readonly [number, number, number, number] = [554, 52, 626, 408];
 
+/** Center mullion between the two main panes. */
+const MAIN_MULLION: readonly [number, number, number, number] = [668, 40, 698, 460];
+
 type Gull = {
   x: number;
   y: number;
@@ -43,7 +46,6 @@ type Gull = {
   bob: number;
   life: number;
   age: number;
-  tint: number;
 };
 
 export type OceanMasks = {
@@ -73,6 +75,10 @@ function inGlass(x: number, y: number) {
     if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi + 0.0001) + xi) hit = !hit;
   }
   return hit;
+}
+
+function inMullion(x: number, y: number) {
+  return x >= MAIN_MULLION[0] && x <= MAIN_MULLION[2] && y >= MAIN_MULLION[1] && y <= MAIN_MULLION[3];
 }
 
 function horizonAt(x: number) {
@@ -150,16 +156,19 @@ function pickPoint(points: Int32Array) {
   return { x: points[index], y: points[index + 1] };
 }
 
-/** Center mullion between the two main panes, in plate pixels. */
-const MAIN_MULLION: readonly [number, number, number, number] = [668, 40, 698, 460];
-
-function inMullion(x: number, y: number) {
-  return x >= MAIN_MULLION[0] && x <= MAIN_MULLION[2] && y >= MAIN_MULLION[1] && y <= MAIN_MULLION[3];
+/** Clip rain/gulls to the two window openings the way Garden clips its doorway. */
+export function clipOceanGlass(pen: CanvasRenderingContext2D) {
+  pen.beginPath();
+  pen.moveTo(MAIN_GLASS[0][0], MAIN_GLASS[0][1]);
+  for (let i = 1; i < MAIN_GLASS.length; i += 1) pen.lineTo(MAIN_GLASS[i][0], MAIN_GLASS[i][1]);
+  pen.closePath();
+  pen.rect(SIDE_GLASS[0], SIDE_GLASS[1], SIDE_GLASS[2] - SIDE_GLASS[0], SIDE_GLASS[3] - SIDE_GLASS[1]);
+  pen.clip();
 }
 
 /**
- * Masks come from the day plate so rain openings stay stable across Day/Sunset/Night.
- * Outdoor openings are geometric (glass polys) so bright clouds cannot punch holes in the rain.
+ * Masks come from the day plate so openings stay stable across Day/Sunset/Night.
+ * Outdoor region is geometric glass minus plant / curtain / sill / mullion only.
  */
 export async function buildOceanMasks(plateSrc = "/rooms/ocean-view-day.jpg"): Promise<OceanMasks | null> {
   const image = new Image();
@@ -188,9 +197,15 @@ export async function buildOceanMasks(plateSrc = "/rooms/ocean-view-day.jpg"): P
       const green = pixels[offset + 1];
       const blue = pixels[offset + 2];
       const lum = (red + green + blue) / 3;
-      // Only carve out plant / curtain / sill — never sky or clouds by color.
       const isPlant = green > red + 4 && green >= blue && green > 42 && red < 185;
-      const isCurtain = (x < 705 || x > 1150) && lum > 175 && Math.abs(red - green) < 20 && Math.abs(green - blue) < 26;
+      // Curtains sit on the main casement edges — never treat the side pane sky as curtain.
+      const inSidePane = x >= SIDE_GLASS[0] && x <= SIDE_GLASS[2];
+      const isCurtain =
+        !inSidePane &&
+        (x < 705 || x > 1150) &&
+        lum > 175 &&
+        Math.abs(red - green) < 20 &&
+        Math.abs(green - blue) < 26;
       const isSill = y > 475 && red > 70 && green > 50 && blue < 140;
       if (isPlant) {
         plant[y * IMAGE_W + x] = 1;
@@ -202,32 +217,28 @@ export async function buildOceanMasks(plateSrc = "/rooms/ocean-view-day.jpg"): P
       if (y < horizonAt(x) - 4) skyHits[y * IMAGE_W + x] = 1;
     }
   }
-  const bush = dilate(plant, 4);
+  const bush = dilate(plant, 3);
   for (let index = 0; index < bush.length; index += 1) {
     if (!bush[index]) continue;
     if (outdoor[index]) outdoorArea -= 1;
     outdoor[index] = 0;
     skyHits[index] = 0;
   }
-  // No full-field erode: geometric openings already sit inside the glass, and
-  // eroding left a bright halo against frames. Only the plant was inset above.
-  const outdoorHits = outdoor;
   const sky = erode(skyHits);
-  // Keep only mid-window sky for bird paths (both panes, away from frame edges).
   for (let y = 0; y < IMAGE_H; y += 1) {
     for (let x = 0; x < IMAGE_W; x += 1) {
       if (!sky[y * IMAGE_W + x]) continue;
       const side = x >= SIDE_GLASS[0] + 8 && x <= SIDE_GLASS[2] - 8 && y >= SIDE_GLASS[1] + 24 && y <= 230;
-      const main = x >= 740 && x <= 1120 && y >= 70 && y <= 220;
+      const main = x >= 760 && x <= 1120 && y >= 70 && y <= 220;
       if (!side && !main) sky[y * IMAGE_W + x] = 0;
     }
   }
   return {
-    outdoor: maskCanvas(outdoorHits),
-    outdoorHits,
+    outdoor: maskCanvas(outdoor),
+    outdoorHits: outdoor,
     skyHits: sky,
     outdoorArea: Math.max(1, outdoorArea),
-    outdoorPoints: collectPoints(outdoorHits, 3),
+    outdoorPoints: collectPoints(outdoor, 3),
     skyPoints: collectPoints(sky, 2),
   };
 }
@@ -250,21 +261,27 @@ function oceanLip(x: number) {
 function makeOceanPlacement(masks: OceanMasks): RainPlacement {
   return {
     place: (drop) => {
-      // Uniform outdoor samples — no column banding.
       for (let attempt = 0; attempt < 24; attempt += 1) {
         const point = pickPoint(masks.outdoorPoints);
-        const x = point.x + (Math.random() - 0.5) * 4;
-        const lip = oceanLip(x);
-        drop.x = x;
-        drop.y = lip - Math.random() * 40;
+        drop.x = point.x + (Math.random() - 0.5) * 4;
+        // Narrow side pane loses streaks to horizontal lean quickly — re-seed
+        // some drops mid-pane so density stays even across the full glass height.
+        const midPane = Math.random() < 0.38;
+        drop.y = midPane ? point.y : oceanLip(drop.x) - Math.random() * 40;
         const ix = Math.max(0, Math.min(IMAGE_W - 1, Math.round(drop.x)));
-        const iy = Math.max(0, Math.min(IMAGE_H - 1, Math.round(Math.max(0, lip))));
+        const checkY = midPane ? drop.y : Math.max(0, oceanLip(drop.x));
+        const iy = Math.max(0, Math.min(IMAGE_H - 1, Math.round(checkY)));
         if (masks.outdoorHits[iy * IMAGE_W + ix] || attempt > 16) return;
       }
     },
     outOfBounds: (drop) => {
       if (drop.x < SIDE_GLASS[0] - 24 || drop.x > 1205) return true;
-      return drop.y > oceanFloor(drop.x);
+      if (drop.y > oceanFloor(drop.x)) return true;
+      // Narrow side pane: recycle as soon as a streak leaves outdoor glass so density stays even.
+      const ix = Math.max(0, Math.min(IMAGE_W - 1, Math.round(drop.x)));
+      const iy = Math.max(0, Math.min(IMAGE_H - 1, Math.round(drop.y)));
+      if (drop.y > oceanLip(drop.x) + 8 && !masks.outdoorHits[iy * IMAGE_W + ix]) return true;
+      return false;
     },
   };
 }
@@ -273,7 +290,7 @@ export function createOceanLife(masks: OceanMasks): OceanLife {
   const placement = makeOceanPlacement(masks);
   const seedPlacement: RainPlacement = {
     place: (drop) => {
-      // Seed into the outdoor volume evenly across both panes.
+      // Seed throughout the outdoor volume so the first frame has no empty panes.
       for (let attempt = 0; attempt < 28; attempt += 1) {
         const point = pickPoint(masks.outdoorPoints);
         drop.x = point.x + (Math.random() - 0.5) * 6;
@@ -291,7 +308,7 @@ export function createOceanLife(masks: OceanMasks): OceanLife {
     drops: seedGardenStyleRain(masks.outdoorArea, seedPlacement),
     placement,
     gulls: [],
-    nextGullAt: 2.8 + Math.random() * 1.4,
+    nextGullAt: 0.55 + Math.random() * 0.85,
     enteredAt: 0,
   };
 }
@@ -317,48 +334,21 @@ function leaseLayer() {
   return pen;
 }
 
-function drawOvercast(pen: CanvasRenderingContext2D, masks: OceanMasks, amount: number, time: TimeOfDay) {
-  const veil = leaseLayer();
-  if (!veil) return;
-  const heavy = amount > 0.7;
-  // Soft-edged cool veil so bright clouds dim without a hard rectangular stamp.
-  if (time === "day") veil.fillStyle = heavy ? "rgba(52, 62, 78, 0.36)" : "rgba(52, 62, 78, 0.22)";
-  else if (time === "sunset") veil.fillStyle = heavy ? "rgba(72, 58, 68, 0.34)" : "rgba(72, 58, 68, 0.22)";
-  else veil.fillStyle = heavy ? "rgba(14, 24, 42, 0.28)" : "rgba(14, 24, 42, 0.16)";
-  veil.fillRect(0, 0, IMAGE_W, IMAGE_H);
-  veil.globalCompositeOperation = "destination-in";
-  veil.filter = "blur(1.2px)";
-  veil.drawImage(masks.outdoor, 0, 0);
-  veil.filter = "none";
-  veil.globalCompositeOperation = "source-over";
-  pen.drawImage(veil.canvas, 0, 0);
-}
-
 function skyAt(life: OceanLife, x: number, y: number) {
   const ix = Math.max(0, Math.min(IMAGE_W - 1, Math.round(x)));
   const iy = Math.max(0, Math.min(IMAGE_H - 1, Math.round(y)));
   return life.masks.skyHits[iy * IMAGE_W + ix] === 1;
 }
 
-function skyClear(life: OceanLife, x: number, y: number, radius: number) {
-  if (!skyAt(life, x, y)) return false;
-  for (let i = 0; i < 6; i += 1) {
-    const ang = (Math.PI * 2 * i) / 6;
-    if (!skyAt(life, x + Math.cos(ang) * radius, y + Math.sin(ang) * radius * 0.45)) return false;
-  }
-  return true;
-}
-
-function spawnGull(life: OceanLife, time: TimeOfDay): Gull | null {
-  if (life.masks.skyPoints.length < 4) return null;
+function spawnGull(life: OceanLife): Gull {
   const fromLeft = Math.random() < 0.55;
-  const size = 20 + Math.random() * 8;
-  const speed = (24 + Math.random() * 20) * (fromLeft ? 1 : -1);
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    // Prefer the open mid-sky of the main window so birds cross visible panes.
-    const trialX = 780 + Math.random() * 260;
-    const trialY = 90 + Math.random() * 100;
-    if (!skyClear(life, trialX, trialY, size * 0.55)) continue;
+  const size = 28 + Math.random() * 10;
+  const speed = (34 + Math.random() * 22) * (fromLeft ? 1 : -1);
+  for (let attempt = 0; attempt < 48; attempt += 1) {
+    // Enter from the open sky edges so birds cross the panes, not spawn mid-frame only.
+    const trialX = fromLeft ? 770 + Math.random() * 40 : 1080 + Math.random() * 40;
+    const trialY = 95 + Math.random() * 100;
+    if (!skyAt(life, trialX, trialY)) continue;
     return {
       x: trialX,
       y: trialY,
@@ -366,64 +356,63 @@ function spawnGull(life: OceanLife, time: TimeOfDay): Gull | null {
       size,
       flap: Math.random() * Math.PI * 2,
       flapRate: 8 + Math.random() * 4,
-      glide: Math.random() < 0.35 ? 1 : 0,
+      glide: Math.random() < 0.3 ? 1 : 0,
       glideFor: 1.1 + Math.random() * 2.2,
-      flapFor: 0.8 + Math.random() * 1.1,
+      flapFor: 0.9 + Math.random() * 1.2,
       phase: Math.random() * Math.PI * 2,
       bob: 0.4 + Math.random() * 0.5,
-      life: 8 + Math.random() * 6,
+      life: 10 + Math.random() * 6,
       age: 0,
-      tint: time === "sunset" ? 0.82 + Math.random() * 0.14 : 0.7 + Math.random() * 0.2,
     };
   }
-  // Last resort: any sky sample so the flock still appears on time.
   const point = pickPoint(life.masks.skyPoints);
   return {
-    x: point.x,
-    y: point.y,
+    x: point.x || 900,
+    y: point.y || 120,
     vx: speed,
     size,
     flap: Math.random() * Math.PI * 2,
-    flapRate: 8 + Math.random() * 4,
+    flapRate: 8,
     glide: 0,
     glideFor: 1,
     flapFor: 1,
     phase: Math.random() * Math.PI * 2,
     bob: 0.45,
-    life: 8,
+    life: 10,
     age: 0,
-    tint: 0.75,
   };
 }
 
-function maybeSpawnGulls(life: OceanLife, dt: number, time: TimeOfDay) {
+function maybeSpawnGulls(life: OceanLife, dt: number) {
   life.enteredAt += dt;
   life.nextGullAt -= dt;
   if (life.gulls.length > 0 || life.nextGullAt > 0) return;
-  const count = Math.random() < 0.45 ? 2 : 3;
-  let spawned = 0;
+  const firstFlock = life.enteredAt < 5;
+  const count = firstFlock ? 3 : Math.random() < 0.45 ? 2 : 3;
   for (let i = 0; i < count; i += 1) {
-    const gull = spawnGull(life, time);
-    if (!gull) continue;
-    gull.x += (i - (count - 1) / 2) * (26 + Math.random() * 16);
-    gull.y += (Math.random() - 0.5) * 16;
-    gull.age = -i * (0.2 + Math.random() * 0.3);
+    const gull = spawnGull(life);
+    // Spread across the sky band so several birds read at once.
+    gull.x += (i - (count - 1) / 2) * (48 + Math.random() * 22);
+    gull.y += (i - 1) * (10 + Math.random() * 8) + (Math.random() - 0.5) * 8;
+    gull.age = firstFlock ? -i * 0.12 : -i * (0.15 + Math.random() * 0.25);
     life.gulls.push(gull);
-    spawned += 1;
   }
-  // First flock within ~3–5s; later flocks every ~10–20s.
-  life.nextGullAt = spawned > 0 ? 10 + Math.random() * 10 : 0.6 + Math.random() * 0.6;
+  // First flock within ~3s; later flocks every ~15–25s.
+  life.nextGullAt = 15 + Math.random() * 10;
 }
 
-function drawGullBody(pen: CanvasRenderingContext2D, gull: Gull, time: TimeOfDay) {
+function outdoorAt(life: OceanLife, x: number, y: number) {
+  const ix = Math.max(0, Math.min(IMAGE_W - 1, Math.round(x)));
+  const iy = Math.max(0, Math.min(IMAGE_H - 1, Math.round(y)));
+  return life.masks.outdoorHits[iy * IMAGE_W + ix] === 1;
+}
+
+function drawGullBody(pen: CanvasRenderingContext2D, gull: Gull) {
   const flapping = gull.glide < 0.5;
   const wing = flapping ? Math.sin(gull.flap) * 0.95 : -0.1 + Math.sin(gull.phase) * 0.05;
   const dir = gull.vx >= 0 ? 1 : -1;
   const s = gull.size;
-  const alpha = time === "sunset" ? 0.82 + gull.tint * 0.14 : 0.84 + gull.tint * 0.12;
-  const fill = time === "sunset"
-    ? `rgba(${Math.round(28 + gull.tint * 14)}, ${Math.round(22 + gull.tint * 10)}, ${Math.round(22 + gull.tint * 8)}, ${alpha.toFixed(3)})`
-    : `rgba(${Math.round(16 + gull.tint * 10)}, ${Math.round(18 + gull.tint * 10)}, ${Math.round(24 + gull.tint * 10)}, ${alpha.toFixed(3)})`;
+  const fill = "rgba(18, 22, 30, 0.98)";
 
   pen.save();
   pen.translate(gull.x, gull.y);
@@ -433,7 +422,6 @@ function drawGullBody(pen: CanvasRenderingContext2D, gull: Gull, time: TimeOfDay
   pen.lineCap = "round";
   pen.lineJoin = "round";
 
-  // Far wing (filled, articulated).
   pen.beginPath();
   pen.moveTo(-s * 0.06, s * 0.02);
   pen.quadraticCurveTo(-s * 0.34, -s * (0.62 + wing * 0.6), -s * 1.12, -s * (0.1 + Math.max(0, wing) * 0.4));
@@ -441,7 +429,6 @@ function drawGullBody(pen: CanvasRenderingContext2D, gull: Gull, time: TimeOfDay
   pen.closePath();
   pen.fill();
 
-  // Near wing.
   pen.beginPath();
   pen.moveTo(s * 0.05, s * 0.02);
   pen.quadraticCurveTo(s * 0.34, -s * (0.58 + wing * 0.55), s * 1.1, -s * (0.08 + Math.max(0, wing) * 0.35));
@@ -449,7 +436,6 @@ function drawGullBody(pen: CanvasRenderingContext2D, gull: Gull, time: TimeOfDay
   pen.closePath();
   pen.fill();
 
-  // Body, head, beak, and tail — a readable bird, not a V mark.
   pen.beginPath();
   pen.ellipse(0, s * 0.05, s * 0.32, s * 0.13, -0.16, 0, Math.PI * 2);
   pen.fill();
@@ -470,13 +456,8 @@ function drawGullBody(pen: CanvasRenderingContext2D, gull: Gull, time: TimeOfDay
   pen.restore();
 }
 
-function drawOceanGulls(
-  pen: CanvasRenderingContext2D,
-  life: OceanLife,
-  dt: number,
-  time: TimeOfDay,
-) {
-  maybeSpawnGulls(life, dt, time);
+function drawOceanGulls(pen: CanvasRenderingContext2D, life: OceanLife, dt: number) {
+  maybeSpawnGulls(life, dt);
   if (life.gulls.length === 0) return;
   const ink = leaseLayer();
   if (!ink) return;
@@ -502,18 +483,24 @@ function drawOceanGulls(
     gull.x += gull.vx * dt;
     gull.y += Math.sin(life.enteredAt * 0.9 + gull.phase) * gull.bob * dt * 7;
     const offscreen = gull.vx > 0 ? gull.x > 1185 : gull.x < 620;
-    if (offscreen || gull.age > gull.life || !skyAt(life, gull.x, gull.y)) {
+    // Stay in outdoor glass; do not cull on the narrow sky band mid-flight.
+    if (offscreen || gull.age > gull.life || !outdoorAt(life, gull.x, gull.y)) {
       life.gulls.splice(index, 1);
       continue;
     }
-    drawGullBody(ink, gull, time);
+    drawGullBody(ink, gull);
   }
+  // Keep birds outside the room: behind frames / curtains / plant.
   ink.globalCompositeOperation = "destination-in";
   ink.drawImage(life.masks.outdoor, 0, 0);
   ink.globalCompositeOperation = "source-over";
   pen.drawImage(ink.canvas, 0, 0);
 }
 
+/**
+ * Ocean weather uses the shared Japanese Garden rain (`drawGardenStyleRain`)
+ * with no overlays or lighting changes — only clipping / particle count differ.
+ */
 export function drawOceanWeather(
   pen: CanvasRenderingContext2D,
   life: OceanLife,
@@ -526,9 +513,8 @@ export function drawOceanWeather(
   const rainAmount = rain === "clear" ? 0 : rain === "heavy" ? 1 : 0.42;
   if (rainAmount > 0) {
     if (life.gulls.length > 0) life.gulls.length = 0;
-    // Keep a pending first-flock timer; do not reset every rainy frame.
-    if (life.nextGullAt < 2.5) life.nextGullAt = 3 + Math.random() * 1.5;
-    drawOvercast(pen, life.masks, rainAmount, time);
+    if (life.nextGullAt < 2.5) life.nextGullAt = 2.5 + Math.random() * 1.2;
+    // Same drawGardenStyleRain call Garden uses; mask only clips to outdoor glass.
     drawGardenStyleRain(pen, life.drops, life.placement, dt, rainAmount, time, seconds, {
       layerKey: "ocean-view",
       mask: life.masks.outdoor,
@@ -539,5 +525,5 @@ export function drawOceanWeather(
     if (life.gulls.length > 0) life.gulls.length = 0;
     return;
   }
-  drawOceanGulls(pen, life, dt, time);
+  drawOceanGulls(pen, life, dt);
 }

@@ -184,6 +184,10 @@ export function ExteriorWeather({
       });
     }
 
+    delete canvas.dataset.ocean;
+    delete canvas.dataset.oceanDrops;
+    delete canvas.dataset.oceanArea;
+    delete canvas.dataset.oceanGulls;
     if (ocean) {
       // Masks come from the day plate so rain openings stay stable across Day/Sunset/Night.
       void buildOceanMasks("/rooms/ocean-view-day.jpg").then((masks) => {
