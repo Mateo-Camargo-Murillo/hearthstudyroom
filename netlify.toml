@@ -1,0 +1,14 @@
+# Netlify + Next.js 15 (App Router, API routes, middleware).
+# Connect this repo in Netlify → Import → pick the Git remote → Deploy.
+# Custom domain: Netlify → Domain management → Add hearthstudyroom.com,
+# then copy the DNS records Netlify shows into Porkbun.
+
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
