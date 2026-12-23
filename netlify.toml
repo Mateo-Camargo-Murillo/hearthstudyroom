@@ -1,7 +1,22 @@
 # Netlify + Next.js 15 (App Router, API routes, middleware).
-# Connect this repo in Netlify → Import → pick the Git remote → Deploy.
+# Connect the GitHub repo in Netlify → Import → pick the Git remote → Deploy.
 # Custom domain: Netlify → Domain management → Add hearthstudyroom.com,
 # then copy the DNS records Netlify shows into Porkbun.
+#
+# Set these in Netlify → Site configuration → Environment variables.
+# Do not commit real values:
+#   APP_URL=https://hearthstudyroom.com
+#   SUPABASE_URL
+#   SUPABASE_PUBLISHABLE_KEY   # sb_publishable_... from Supabase API Keys
+#   SUPABASE_SECRET_KEY        # sb_secret_... server only; never expose
+#   STRIPE_SECRET_KEY
+#   STRIPE_WEBHOOK_SECRET
+#   STRIPE_PRICE_MONTHLY
+#   STRIPE_PRICE_YEARLY
+#
+# Legacy SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY still work if the new
+# keys are unset. Prefer the publishable and secret keys for launch.
+# Read MIGRATION.md before adding the Supabase keys to the live site.
 
 [build]
   command = "npm run build"

@@ -70,7 +70,7 @@ import {
 import { DEFAULT_PREFERENCES, type Entitlement, type Preferences, type StudySession, type Task, type Viewer } from "@/lib/types";
 import { RoomScene } from "@/components/study/room-scene";
 import { StudyNotebook } from "@/components/study/study-notebook";
-import { emptyNotebook, focusMinutesByDay, formatTaskDue, groupDeskTasks, notesKey, parseNotebook, resolveNotebook, saveNotebook, torontoToday, type NotebookData } from "@/lib/notebook";
+import { emptyNotebook, focusMinutesByDay, formatTaskDue, groupDeskTasks, loadAccountNotebook, notesKey, parseNotebook, resolveNotebook, saveNotebook, torontoToday, type NotebookData } from "@/lib/notebook";
 import { localDateKey } from "@/lib/stats";
 import type { RoomPlateMap } from "@/lib/bedroom-plates";
 import { atmosphereFor, type SkyWeather, type TimeOfDay } from "@/lib/atmosphere";
@@ -173,7 +173,7 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
       const gated = next.user ? preferences : sanitizePreferences(preferences, access).preferences;
       setPrefs(withResolvedRooms(gated));
       setTasks(nextTasks);
-      setNotebook(resolveNotebook(next.user?.id ?? null));
+      setNotebook(next.user?.id ? await loadAccountNotebook(next.user.id) : resolveNotebook(null));
       setGuestSessions(sessions);
       const config = timerConfigFor(gated, access);
       const stored = loadTimerSnapshot<Partial<TimerSnapshot>>();
@@ -279,9 +279,29 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
   }, [tasks, prefs, guestSessions, ready, user]);
 
   useEffect(() => {
-    if (!ready || !notebook) return;
-    saveNotebook(user?.id ?? null, notebook);
-  }, [notebook, ready, user]);
+    // Free users may preview existing notes, but must not create or overwrite pages.
+    if (!ready || !notebook || !premium) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await fetch("/api/notebook", {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(notebook),
+        });
+        if (cancelled) return;
+        // Expired or missing Premium: leave whatever is already saved untouched.
+        if (response.status === 401 || response.status === 403) return;
+        saveNotebook(user?.id ?? null, notebook);
+      } catch {
+        // Transient failure — still keep Premium edits in this browser as a backup.
+        if (!cancelled) saveNotebook(user?.id ?? null, notebook);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [notebook, ready, user, premium]);
 
   useEffect(() => {
     if (!ready) return;
@@ -831,8 +851,10 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
           tasks={tasks}
           notebook={notebook ?? emptyNotebook()}
           studyMinutes={studyMinutes}
+          writable={premium}
           onChange={setNotebook}
           onClose={() => setNotebookOpen(false)}
+          onUpgrade={() => setUpgrade("Notes")}
         />
       )}
 
@@ -1143,7 +1165,12 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
                 <DockButton label="Music" short="Music" pressed={panel === "music"} onClick={() => { if (!musicOn) { void chooseMusic(musicId); setNotebookOpen(false); setPanel("music"); return; } openTool("music"); }}><Music2 className="size-4" /></DockButton>
                 <DockButton label="Weather & Atmosphere" short="Weather" pressed={panel === "sounds"} onClick={() => openTool("sounds")}><CloudRain className="size-4" /></DockButton>
                 <DockButton label="Tasks" short="Tasks" pressed={panel === "tasks"} onClick={() => openTool("tasks")}><ListTodo className="size-4" /></DockButton>
-                <DockButton label="Notebook" short="Notes" pressed={notebookOpen} onClick={openNotebook}><BookOpen className="size-4" /></DockButton>
+                <DockButton label="Notebook" short="Notes" pressed={notebookOpen} onClick={openNotebook}>
+                  <span className="relative grid place-items-center">
+                    <BookOpen className="size-4" />
+                    {!premium && <Lock className="absolute -top-1 -right-1.5 size-2.5 text-[#e7c27a]" aria-hidden="true" />}
+                  </span>
+                </DockButton>
                 <DockButton label="Study rooms" short="Rooms" pressed={panel === "rooms"} onClick={() => openTool("rooms")}><LayoutGrid className="size-4" /></DockButton>
                 <DockButton label="My Progress" short="My Progress" pressed={false} href="/dashboard"><BarChart3 className="size-4" /></DockButton>
                 <button type="button" className="grid h-12 w-8 shrink-0 place-items-center rounded-xl text-[#e7c27a] hover:bg-white/10" onClick={() => setMenu(false)} aria-label="Hide menu">

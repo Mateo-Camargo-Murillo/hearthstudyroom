@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
+import { allowMemoryDatabase } from "@/lib/env";
 
 const databaseUrl = process.env.DATABASE_URL?.trim() ?? "";
 let pool: pg.Pool | undefined;
@@ -13,6 +14,9 @@ export async function sql<T = Record<string, unknown>>(
   if (databaseUrl !== "") {
     pool ??= new pg.Pool({ connectionString: databaseUrl, max: 5 });
     return (await pool.query(text, params)).rows as T[];
+  }
+  if (!allowMemoryDatabase()) {
+    throw new Error("production_memory_database_blocked");
   }
   local ??= startLocal().catch((error: unknown) => {
     local = undefined;

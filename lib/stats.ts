@@ -54,7 +54,7 @@ export function isValidTimeZone(timeZone: string) {
   }
 }
 
-function mondayOf(dateKey: string) {
+export function mondayOf(dateKey: string) {
   const day = weekdayIndex(dateKey);
   const delta = day === 0 ? 6 : day - 1;
   return addDays(dateKey, -delta);

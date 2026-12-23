@@ -1,9 +1,33 @@
+/** Project URL from Settings → API Keys / Connect. */
+export function supabaseUrl() {
+  return process.env.SUPABASE_URL?.trim() ?? "";
+}
+
+/**
+ * Low-privilege key for user-scoped clients.
+ * Prefer the new publishable key (`sb_publishable_...`).
+ * Falls back to the legacy anon JWT while both are still valid.
+ */
+export function supabasePublishableKey() {
+  return process.env.SUPABASE_PUBLISHABLE_KEY?.trim() || process.env.SUPABASE_ANON_KEY?.trim() || "";
+}
+
+/**
+ * Elevated key for server-only admin clients. Bypasses Row Level Security.
+ * Prefer the new secret key (`sb_secret_...`).
+ * Falls back to the legacy service_role JWT while both are still valid.
+ * Never expose this value to the browser.
+ */
+export function supabaseSecretKey() {
+  return process.env.SUPABASE_SECRET_KEY?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || "";
+}
+
 export function supabaseConfigured() {
-  return Boolean(process.env.SUPABASE_URL?.trim() && process.env.SUPABASE_ANON_KEY?.trim());
+  return Boolean(supabaseUrl() && supabasePublishableKey());
 }
 
 export function supabaseAdminConfigured() {
-  return supabaseConfigured() && Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY?.trim());
+  return supabaseConfigured() && Boolean(supabaseSecretKey());
 }
 
 export function stripeSecret() {
@@ -24,6 +48,26 @@ export function stripeWebhookConfigured() {
 
 export function authMode(): "supabase" | "database" {
   return supabaseConfigured() ? "supabase" : "database";
+}
+
+export function hostedDatabaseConfigured() {
+  return Boolean(process.env.DATABASE_URL?.trim());
+}
+
+/**
+ * Production never uses the in-memory store.
+ * Supabase is the intended launch store. An existing DATABASE_URL still counts
+ * as durable so current hosted accounts are not dropped before the migration.
+ */
+export function productionStoreReady() {
+  if (process.env.NODE_ENV !== "production") return true;
+  if (supabaseConfigured() && supabaseAdminConfigured()) return true;
+  if (supabaseConfigured()) return false;
+  return hostedDatabaseConfigured();
+}
+
+export function allowMemoryDatabase() {
+  return process.env.NODE_ENV !== "production";
 }
 
 /** Public site origin for Stripe return URLs, auth redirects, and the sitemap. */

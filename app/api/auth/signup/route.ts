@@ -1,4 +1,4 @@
-import { authMode, publicOrigin, sameOrigin, supabaseConfigured } from "@/lib/env";
+import { authMode, productionStoreReady, publicOrigin, sameOrigin, supabaseConfigured } from "@/lib/env";
 import { signUpLocal } from "@/lib/auth";
 import { asRecord, bad, json, readJson } from "@/lib/http";
 import { clientKey, rateLimit } from "@/lib/rate-limit";
@@ -7,7 +7,8 @@ import { normalizeEmail, readDisplayName, readPassword } from "@/lib/validators"
 
 export async function POST(request: Request) {
   if (!sameOrigin(request)) return bad("forbidden", "This action has to come from Hearth.", 403);
-  if (!rateLimit(clientKey(request, "signup"), 40, 60 * 60 * 1000).ok) {
+  if (!productionStoreReady()) return bad("unconfigured", "Accounts need the production database before sign-up can work.", 503);
+  if (!(await rateLimit(clientKey(request, "signup"), 40, 60 * 60 * 1000)).ok) {
     return bad("rate_limited", "Too many accounts were started. Try again later.", 429);
   }
   const body = asRecord(await readJson(request));
@@ -17,7 +18,7 @@ export async function POST(request: Request) {
   if (!email || !password || !displayName) {
     return bad("invalid", "Use a real email, a display name, and a password of at least 8 characters.", 400);
   }
-  if (!rateLimit(`signup:${email}`, 4, 60 * 60 * 1000).ok) {
+  if (!(await rateLimit(`signup:${email}`, 4, 60 * 60 * 1000)).ok) {
     return bad("rate_limited", "Too many accounts were started for this email. Try again later.", 429);
   }
 

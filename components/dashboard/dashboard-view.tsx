@@ -2,11 +2,13 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { Share2 } from "lucide-react";
 import { toast } from "sonner";
+import { ShareProgressDialog } from "@/components/dashboard/share-progress-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { loadGuest, saveGuest } from "@/lib/guest-store";
-import { loadNotebook, type StudyReflection } from "@/lib/notebook";
+import { loadAccountNotebook, loadNotebook, type StudyReflection } from "@/lib/notebook";
 import { computeStats } from "@/lib/stats";
 import type { Goals, StudyRoutine } from "@/lib/types";
 
@@ -39,12 +41,14 @@ export function DashboardView() {
   const [goals, setGoals] = useState<Goals>({ dailyMinutes: null, weeklyMinutes: null });
   const [routine, setRoutine] = useState<StudyRoutine | null>(null);
   const [reflections, setReflections] = useState<StudyReflection[]>([]);
+  const [shareOpen, setShareOpen] = useState(false);
 
   useEffect(() => {
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     void (async () => {
       const me = await fetch("/api/me").then((response) => response.json()) as { user: { id?: string } | null; entitlement: { premium: boolean } };
-      setReflections(loadNotebook(me.user?.id ?? null).reflections.filter((entry) => entry.body.trim()).slice(0, 8));
+      const notebook = me.user?.id ? await loadAccountNotebook(me.user.id) : loadNotebook(null);
+      setReflections(notebook.reflections.filter((entry) => entry.body.trim()).slice(0, 8));
       if (!me.user) {
         const guest = loadGuest();
         const storedGoals = window.localStorage.getItem("hearth.goals");
@@ -130,12 +134,19 @@ export function DashboardView() {
 
   return (
     <div className="grid gap-4">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Button type="button" variant="outline" onClick={() => setShareOpen(true)}>
+          <Share2 className="size-4" />
+          Share Progress
+        </Button>
+      </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="All study time" value={`${data.stats.totalMinutes} min`} />
         <Stat label="Finished focus sessions" value={String(data.stats.completedSessions)} />
         <Stat label="Today" value={`${data.stats.todayMinutes} min`} />
         <Stat label="This week" value={`${data.stats.weekMinutes} min`} />
       </div>
+      <ShareProgressDialog open={shareOpen} onOpenChange={setShareOpen} goals={goals} />
       {reflections.length > 0 && (
         <section className="rounded-3xl border border-border bg-card p-5">
           <h2 className="font-heading text-2xl">Reflections</h2>

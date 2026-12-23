@@ -13,7 +13,7 @@ export async function POST(request: Request) {
   if (!stripeConfigured()) {
     return bad(
       "unconfigured",
-      "Stripe is not connected yet. Add the test secret key and the USD price IDs, then try again. Premium stays locked until a verified subscription is stored.",
+      "Stripe is not connected yet. Add the secret key and the USD price IDs, then try again. Premium stays locked until a verified subscription is stored.",
       503,
     );
   }

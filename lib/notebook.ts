@@ -366,3 +366,31 @@ export function resolveNotebook(userId: string | null) {
   saveNotebook(userId, guest);
   return guest;
 }
+
+/** Signed-in notes live on the account. Local pages are copied once if the account is still empty. */
+export async function loadAccountNotebook(userId: string): Promise<NotebookData> {
+  const local = resolveNotebook(userId);
+  try {
+    const response = await fetch("/api/notebook");
+    if (!response.ok) return local;
+    const payload = (await response.json()) as { notebook?: unknown };
+    const remote = parseNotebook(payload.notebook);
+    if (!notebookIsEmpty(remote)) {
+      saveNotebook(userId, remote);
+      return remote;
+    }
+    if (notebookIsEmpty(local)) return remote;
+    const imported = await fetch("/api/notebook", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(local),
+    });
+    if (!imported.ok) return local;
+    const body = (await imported.json()) as { notebook?: unknown };
+    const saved = parseNotebook(body.notebook ?? local);
+    saveNotebook(userId, saved);
+    return saved;
+  } catch {
+    return local;
+  }
+}

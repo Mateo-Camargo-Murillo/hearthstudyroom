@@ -320,16 +320,49 @@ export async function setInvoiceStatusBySubscription(stripeSubscriptionId: strin
   );
 }
 
-export async function claimStripeEvent(id: string, type: string) {
+export async function getNotebook(userId: string) {
+  const rows = await sql<{ data: unknown }>(`select data from notebooks where user_id = $1`, [userId]);
+  return rows[0]?.data ?? null;
+}
+
+export async function saveNotebookRecord(userId: string, data: unknown) {
+  await sql(
+    `insert into notebooks (user_id, data, updated_at) values ($1, $2::jsonb, now())
+     on conflict (user_id) do update set data = excluded.data, updated_at = now()`,
+    [userId, JSON.stringify(data)],
+  );
+}
+
+export async function importNotebookRecord(userId: string, data: unknown) {
+  await saveNotebookRecord(userId, data);
+}
+
+export async function deleteSessionsForUser(userId: string) {
+  await sql(`delete from sessions where user_id = $1`, [userId]);
+}
+
+export async function stripeEventProcessed(id: string) {
   const rows = await sql<{ id: string }>(
-    `insert into stripe_events (id, type) values ($1, $2) on conflict (id) do nothing returning id`,
-    [id, type],
+    `select id from stripe_events where id = $1 and status = 'processed'`,
+    [id],
   );
   return rows.length > 0;
 }
 
+export async function markStripeEventProcessed(id: string, type: string) {
+  await sql(
+    `insert into stripe_events (id, type, status, processed_at) values ($1, $2, 'processed', now())
+     on conflict (id) do update set status = 'processed', type = excluded.type, processed_at = now()`,
+    [id, type],
+  );
+}
+
+export async function claimStripeEvent(id: string, type: string) {
+  return !(await stripeEventProcessed(id)) && Boolean(type);
+}
+
 export async function releaseStripeEvent(id: string) {
-  await sql(`delete from stripe_events where id = $1`, [id]);
+  await sql(`delete from stripe_events where id = $1 and status <> 'processed'`, [id]);
 }
 
 export async function insertContact(input: { name: string; email: string; message: string }) {

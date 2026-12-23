@@ -1,9 +1,12 @@
-import { supabaseConfigured } from "@/lib/env";
+import { productionStoreReady, supabaseConfigured } from "@/lib/env";
 import * as sqlRepo from "@/lib/repos/sql";
 import * as supabaseRepo from "@/lib/repos/supabase";
 import type { Goals, Preferences, StudySession, SubscriptionRecord, Task } from "@/lib/types";
 
 function repo() {
+  if (!productionStoreReady()) {
+    throw new Error("production_store_unconfigured");
+  }
   return supabaseConfigured() ? supabaseRepo : sqlRepo;
 }
 
@@ -31,4 +34,9 @@ export const setInvoiceStatusBySubscription = (stripeSubscriptionId: string, sta
   repo().setInvoiceStatusBySubscription(stripeSubscriptionId, status);
 export const claimStripeEvent = (id: string, type: string) => repo().claimStripeEvent(id, type);
 export const releaseStripeEvent = (id: string) => repo().releaseStripeEvent(id);
+export const stripeEventProcessed = (id: string) => repo().stripeEventProcessed(id);
+export const markStripeEventProcessed = (id: string, type: string) => repo().markStripeEventProcessed(id, type);
+export const getNotebook = (userId: string) => repo().getNotebook(userId);
+export const saveNotebookRecord = (userId: string, data: unknown) => repo().saveNotebookRecord(userId, data);
+export const importNotebookRecord = (userId: string, data: unknown) => repo().importNotebookRecord(userId, data);
 export const insertContact = (input: { name: string; email: string; message: string }) => repo().insertContact(input);

@@ -9,6 +9,10 @@ import {
   savePreferences,
   saveSubscription,
   getSubscription,
+  getNotebook,
+  saveNotebookRecord,
+  stripeEventProcessed,
+  markStripeEventProcessed,
 } from "@/lib/repos/sql";
 import { sanitizePreferences } from "@/lib/preferences";
 
@@ -49,5 +53,12 @@ describe("database entitlement trigger", () => {
     const unlocked = await getPreferences(userId);
     expect(unlocked.lastRoom).toBe("ocean-view");
     expect(unlocked.customFocusMinutes).toBe(40);
+
+    await saveNotebookRecord(userId, { subjects: [{ id: "s1", name: "History" }], notes: [], plan: "", blocks: [], reflections: [] });
+    expect(await getNotebook(userId)).toMatchObject({ subjects: [{ name: "History" }] });
+
+    expect(await stripeEventProcessed("evt_test")).toBe(false);
+    await markStripeEventProcessed("evt_test", "invoice.paid");
+    expect(await stripeEventProcessed("evt_test")).toBe(true);
   });
 });

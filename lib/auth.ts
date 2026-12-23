@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { authMode, supabaseAdminConfigured, supabaseConfigured } from "@/lib/env";
+import { authMode, productionStoreReady, supabaseAdminConfigured, supabaseConfigured } from "@/lib/env";
 import { entitlementFromSubscription } from "@/lib/entitlements";
 import { hashPassword, verifyPassword } from "@/lib/password";
 import { getSubscription } from "@/lib/data";
@@ -23,6 +23,7 @@ function cookieOptions() {
 }
 
 export async function getViewer(): Promise<Viewer | null> {
+  if (!productionStoreReady()) return null;
   if (supabaseConfigured()) return supabaseViewer();
   return localViewer();
 }
@@ -117,6 +118,7 @@ export async function resetLocalPassword(email: string, code: string, password: 
   const ok = await sqlRepo.consumeEmailToken(user.id, "reset", sha256(code.trim()));
   if (!ok) return false;
   await sqlRepo.updatePasswordHash(user.id, await hashPassword(password));
+  await sqlRepo.deleteSessionsForUser(user.id);
   return true;
 }
 

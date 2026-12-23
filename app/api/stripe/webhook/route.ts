@@ -1,6 +1,7 @@
 import Stripe from "stripe";
 import { applySubscription, getStripe, markInvoice } from "@/lib/billing";
-import { claimStripeEvent, releaseStripeEvent, saveStripeCustomer } from "@/lib/data";
+import { markStripeEventProcessed, saveStripeCustomer, stripeEventProcessed } from "@/lib/data";
+import { productionStoreReady } from "@/lib/env";
 import { bad, json } from "@/lib/http";
 import type { StripeSubscriptionLike } from "@/lib/stripe/record";
 
@@ -8,6 +9,7 @@ export async function POST(request: Request) {
   const stripe = getStripe();
   const secret = process.env.STRIPE_WEBHOOK_SECRET?.trim();
   if (!stripe || !secret) return bad("unconfigured", "Stripe webhooks are not configured.", 503);
+  if (!productionStoreReady()) return bad("unconfigured", "Billing needs the production database before a payment can be stored.", 503);
   const signature = request.headers.get("stripe-signature");
   if (!signature) return bad("invalid", "Missing Stripe signature.", 400);
   const payload = await request.text();
@@ -18,13 +20,12 @@ export async function POST(request: Request) {
     return bad("invalid", "Stripe signature could not be verified.", 400);
   }
 
-  const claimed = await claimStripeEvent(event.id, event.type);
-  if (!claimed) return json({ received: true, duplicate: true });
+  if (await stripeEventProcessed(event.id)) return json({ received: true, duplicate: true });
 
   try {
     await dispatch(stripe, event);
+    await markStripeEventProcessed(event.id, event.type);
   } catch {
-    await releaseStripeEvent(event.id).catch(() => undefined);
     console.error("stripe_webhook_failed", event.type);
     return bad("error", "The webhook could not be applied.", 500);
   }

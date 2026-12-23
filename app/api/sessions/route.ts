@@ -1,8 +1,20 @@
 import { currentEntitlement } from "@/lib/auth";
-import { addSession, countSessionsSince } from "@/lib/data";
+import { addSession, countSessionsSince, listSessions, listTasks } from "@/lib/data";
 import { getRoom, isFreeRoom } from "@/lib/rooms";
 import { asRecord, bad, guard, json, readJson } from "@/lib/http";
 import type { Phase } from "@/lib/types";
+
+/** History for Share Progress (and similar). Does not change how the dashboard tallies. */
+export async function GET(request: Request) {
+  const guarded = await guard(request);
+  if ("error" in guarded && guarded.error) return guarded.error;
+  const since = new Date(Date.now() - 1000 * 60 * 60 * 24 * 400).toISOString();
+  const [sessions, tasks] = await Promise.all([
+    listSessions(guarded.viewer.id, since),
+    listTasks(guarded.viewer.id),
+  ]);
+  return json({ sessions, tasks });
+}
 
 export async function POST(request: Request) {
   const guarded = await guard(request);

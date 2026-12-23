@@ -1,9 +1,10 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { supabasePublishableKey, supabaseUrl } from "@/lib/env";
 
 export async function middleware(request: NextRequest) {
-  const url = process.env.SUPABASE_URL?.trim();
-  const key = process.env.SUPABASE_ANON_KEY?.trim();
+  const url = supabaseUrl();
+  const key = supabasePublishableKey();
   if (!url || !key) return NextResponse.next();
 
   let response = NextResponse.next({ request });

@@ -220,17 +220,59 @@ export async function setInvoiceStatusBySubscription(stripeSubscriptionId: strin
   fail(error, "billing");
 }
 
-export async function claimStripeEvent(id: string, type: string) {
+export async function getNotebook(userId: string) {
+  const db = await userDb();
+  const { data, error } = await db.from("notebooks").select("data").eq("user_id", userId).maybeSingle();
+  fail(error, "notebook");
+  return data?.data ?? null;
+}
+
+export async function saveNotebookRecord(userId: string, payload: unknown) {
+  const db = await userDb();
+  const { error } = await db.from("notebooks").upsert({
+    user_id: userId,
+    data: payload,
+    updated_at: new Date().toISOString(),
+  });
+  fail(error, "notebook");
+}
+
+/** First-time copy of browser notes. Uses the secret key so a free account can keep pages it already wrote. */
+export async function importNotebookRecord(userId: string, payload: unknown) {
   const db = adminDb();
-  const { error } = await db.from("stripe_events").insert({ id, type });
-  if (error && (error.code === "23505" || error.message.toLowerCase().includes("duplicate"))) return false;
+  const { error } = await db.from("notebooks").upsert({
+    user_id: userId,
+    data: payload,
+    updated_at: new Date().toISOString(),
+  });
+  fail(error, "notebook");
+}
+
+export async function stripeEventProcessed(id: string) {
+  const db = adminDb();
+  const { data, error } = await db.from("stripe_events").select("id, status").eq("id", id).maybeSingle();
   fail(error, "billing");
-  return true;
+  return data?.status === "processed";
+}
+
+export async function markStripeEventProcessed(id: string, type: string) {
+  const db = adminDb();
+  const { error } = await db.from("stripe_events").upsert({
+    id,
+    type,
+    status: "processed",
+    processed_at: new Date().toISOString(),
+  });
+  fail(error, "billing");
+}
+
+export async function claimStripeEvent(id: string, type: string) {
+  return !(await stripeEventProcessed(id)) && Boolean(type);
 }
 
 export async function releaseStripeEvent(id: string) {
   const db = adminDb();
-  const { error } = await db.from("stripe_events").delete().eq("id", id);
+  const { error } = await db.from("stripe_events").delete().eq("id", id).neq("status", "processed");
   fail(error, "billing");
 }
 

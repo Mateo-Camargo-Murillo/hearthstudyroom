@@ -1,9 +1,10 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { supabasePublishableKey, supabaseUrl } from "@/lib/env";
 
 export async function createSupabaseServer() {
-  const url = process.env.SUPABASE_URL?.trim();
-  const key = process.env.SUPABASE_ANON_KEY?.trim();
+  const url = supabaseUrl();
+  const key = supabasePublishableKey();
   if (!url || !key) throw new Error("supabase_unconfigured");
   const jar = await cookies();
   return createServerClient(url, key, {

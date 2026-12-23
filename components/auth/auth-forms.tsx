@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
@@ -85,15 +85,26 @@ export function ForgotForm() {
         <Button className="h-11" type="submit">Send reset</Button>
       </form>
       {note && <p className="mt-4 text-sm text-muted-foreground">{note}</p>}
-      <p className="mt-4 text-sm"><Link className="underline" href="/reset-password">Enter a reset code</Link></p>
+      <p className="mt-4 text-sm"><Link className="underline" href="/reset-password">Choose a new password</Link></p>
     </AuthShell>
   );
 }
 
 export function ResetForm() {
   const router = useRouter();
+  const [authMode, setAuthMode] = useState<"supabase" | "database" | null>(null);
+  useEffect(() => {
+    void fetch("/api/me")
+      .then((response) => response.json())
+      .then((payload: { authMode?: "supabase" | "database" }) => setAuthMode(payload.authMode ?? "database"))
+      .catch(() => setAuthMode("database"));
+  }, []);
+  const supabaseReset = authMode === "supabase";
   return (
-    <AuthShell title="Choose a new password" subtitle="With Supabase, open the email link first so this page has a session. In local preview, enter the email and code.">
+    <AuthShell
+      title="Choose a new password"
+      subtitle={supabaseReset ? "Open the reset link from your email, then choose a new password." : "With Supabase, open the email link first so this page has a session. In local preview, enter the email and code."}
+    >
       <form
         className="grid gap-3"
         onSubmit={async (event) => {
@@ -112,8 +123,8 @@ export function ResetForm() {
           }
         }}
       >
-        <Field name="email" label="Email" type="email" />
-        <Field name="code" label="Reset code" />
+        {!supabaseReset && <Field name="email" label="Email" type="email" />}
+        {!supabaseReset && <Field name="code" label="Reset code" />}
         <Field name="password" label="New password" type="password" />
         <Button className="h-11" type="submit">Update password</Button>
       </form>

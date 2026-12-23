@@ -14,9 +14,10 @@ const GLASS_RIGHT = 1260;
 const GLASS_BOTTOM = 392;
 
 const LEVELS: Record<Exclude<RainIntensity, "off">, { streaks: number; beads: number; pace: number; wind: number }> = {
-  light: { streaks: 42, beads: 12, pace: 0.72, wind: 0.025 },
+  light: { streaks: 59, beads: 12, pace: 0.72, wind: 0.025 },
   // Dense, but each streak stays thin. A few beads cling to the outside of the glass.
-  heavy: { streaks: 480, beads: 20, pace: 1.64, wind: 0.07 },
+  // Streak count +40% vs prior (480 → 672); size/speed/opacity unchanged.
+  heavy: { streaks: 672, beads: 20, pace: 1.64, wind: 0.07 },
 };
 
 type Drop = {

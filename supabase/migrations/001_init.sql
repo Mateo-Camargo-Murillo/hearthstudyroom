@@ -110,6 +110,10 @@ as $$
     select 1 from public.subscriptions s
     where s.user_id = uid
       and (
+        uid = (select auth.uid())
+        or coalesce((select auth.role()), '') = 'service_role'
+      )
+      and (
         (s.status in ('active', 'trialing') and (s.current_period_end is null or s.current_period_end > now()))
         or (s.status in ('past_due', 'canceled') and s.current_period_end is not null and s.current_period_end > now())
       )
@@ -239,16 +243,34 @@ create policy goals_all_own on public.study_goals for all to authenticated using
 create policy stripe_customers_select_own on public.stripe_customers for select to authenticated using (user_id = auth.uid());
 create policy subscriptions_select_own on public.subscriptions for select to authenticated using (user_id = auth.uid());
 
-grant select, insert, update, delete on public.profiles to authenticated;
-grant select, insert, update, delete on public.preferences to authenticated;
-grant select, insert, update, delete on public.tasks to authenticated;
-grant select, insert, update, delete on public.study_sessions to authenticated;
-grant select, insert, update, delete on public.study_goals to authenticated;
-grant select on public.subscriptions to authenticated;
-grant select on public.stripe_customers to authenticated;
+-- Table grants are required when automatic API grants are off.
+-- authenticated stays limited by the policies above. service_role is server-only.
+grant usage on schema public to authenticated, service_role;
 
+grant select, insert, update, delete on public.profiles to authenticated, service_role;
+grant select, insert, update, delete on public.preferences to authenticated, service_role;
+grant select, insert, update, delete on public.tasks to authenticated, service_role;
+grant select, insert, update, delete on public.study_sessions to authenticated, service_role;
+grant select, insert, update, delete on public.study_goals to authenticated, service_role;
+grant select on public.subscriptions to authenticated;
+grant select, insert, update, delete on public.subscriptions to service_role;
+grant select on public.stripe_customers to authenticated;
+grant select, insert, update, delete on public.stripe_customers to service_role;
+grant select, insert, update, delete on public.stripe_events to service_role;
+grant select, insert, update, delete on public.contact_messages to service_role;
+
+revoke all on public.profiles from anon;
+revoke all on public.preferences from anon;
+revoke all on public.tasks from anon;
+revoke all on public.study_sessions from anon;
+revoke all on public.study_goals from anon;
+revoke all on public.stripe_customers from anon;
+revoke all on public.subscriptions from anon;
 revoke all on public.stripe_events from anon, authenticated;
 revoke all on public.contact_messages from anon, authenticated;
 revoke insert, update, delete on public.subscriptions from anon, authenticated;
 revoke insert, update, delete on public.stripe_customers from anon, authenticated;
-revoke all on function public.user_is_premium(uuid) from public, anon, authenticated;
+
+-- Signed-in users may call this only for their own id. The function enforces that.
+revoke all on function public.user_is_premium(uuid) from public, anon;
+grant execute on function public.user_is_premium(uuid) to authenticated, service_role;

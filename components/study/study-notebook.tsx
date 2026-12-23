@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { Lock, X } from "lucide-react";
 import {
   blocksToPlan,
   continueBullet,
@@ -38,12 +38,17 @@ export function StudyNotebook({
   studyMinutes,
   onChange,
   onClose,
+  writable = true,
+  onUpgrade,
 }: {
   tasks: unknown;
   notebook: NotebookData;
   studyMinutes: Record<string, number>;
   onChange: (next: NotebookData) => void;
   onClose: () => void;
+  /** Premium subscribers can edit; free users preview only. */
+  writable?: boolean;
+  onUpgrade?: () => void;
 }) {
   const [section, setSection] = useState<Section>("notes");
   const [subjectId, setSubjectId] = useState<string | null>(notebook.subjects[0]?.id ?? null);
@@ -71,7 +76,23 @@ export function StudyNotebook({
   }).format(new Date());
   const emptyNotes = notebook.notes.length === 0;
 
+  function requestUpgrade() {
+    onUpgrade?.();
+  }
+
+  function commit(next: NotebookData) {
+    if (!writable) {
+      requestUpgrade();
+      return;
+    }
+    onChange(next);
+  }
+
   function addNote() {
+    if (!writable) {
+      requestUpgrade();
+      return;
+    }
     if (notebook.notes.length >= 200) return;
     let subjects = notebook.subjects;
     let subject = activeSubject ?? subjects.find((item) => item.name.toLowerCase() === "general") ?? null;
@@ -82,7 +103,7 @@ export function StudyNotebook({
     }
     const now = new Date().toISOString();
     const note: StudyNote = { id: crypto.randomUUID(), subjectId: subject.id, title: "", body: "", createdAt: now, updatedAt: now };
-    onChange({ ...notebook, subjects, notes: [note, ...notebook.notes] });
+    commit({ ...notebook, subjects, notes: [note, ...notebook.notes] });
     setSubjectId(subject.id);
     setNoteId(note.id);
     setFocusNoteId(note.id);
@@ -90,13 +111,21 @@ export function StudyNotebook({
   }
 
   function updateNote(note: StudyNote, patch: Partial<Pick<StudyNote, "title" | "body">>) {
-    onChange({
+    if (!writable) {
+      requestUpgrade();
+      return;
+    }
+    commit({
       ...notebook,
       notes: notebook.notes.map((item) => (item.id === note.id ? { ...item, ...patch, updatedAt: new Date().toISOString() } : item)),
     });
   }
 
   function setNoteSubject(note: StudyNote, name: string) {
+    if (!writable) {
+      requestUpgrade();
+      return;
+    }
     const cleaned = cleanName(name);
     let subjects = notebook.subjects;
     let subject = cleaned
@@ -115,7 +144,7 @@ export function StudyNotebook({
         subjects = [...subjects, subject];
       }
     }
-    onChange({
+    commit({
       ...notebook,
       subjects,
       notes: notebook.notes.map((item) => (item.id === note.id ? { ...item, subjectId: subject!.id, updatedAt: new Date().toISOString() } : item)),
@@ -124,15 +153,23 @@ export function StudyNotebook({
   }
 
   function removeNote(note: StudyNote) {
-    onChange({ ...notebook, notes: notebook.notes.filter((item) => item.id !== note.id) });
+    if (!writable) {
+      requestUpgrade();
+      return;
+    }
+    commit({ ...notebook, notes: notebook.notes.filter((item) => item.id !== note.id) });
     if (noteId === note.id) setNoteId(null);
   }
 
   function setBlocks(blocks: PlanBlock[]) {
-    onChange({ ...notebook, blocks, plan: blocksToPlan(blocks) });
+    commit({ ...notebook, blocks, plan: blocksToPlan(blocks) });
   }
 
   function upsertDayGoal(day: string, goal: string) {
+    if (!writable) {
+      requestUpgrade();
+      return;
+    }
     const existing = notebook.blocks.find((block) => block.day === day);
     if (existing) {
       setBlocks(notebook.blocks.map((block) => (block.id === existing.id ? { ...block, goal: goal.slice(0, 800) } : block)));
@@ -143,6 +180,10 @@ export function StudyNotebook({
   }
 
   function upsertDayDeadline(day: string, deadline: string) {
+    if (!writable) {
+      requestUpgrade();
+      return;
+    }
     const existing = notebook.blocks.find((block) => block.day === day);
     if (existing) {
       setBlocks(notebook.blocks.map((block) => (block.id === existing.id ? { ...block, time: deadline.slice(0, 24) } : block)));
@@ -153,10 +194,14 @@ export function StudyNotebook({
   }
 
   function saveReflection(body: string) {
+    if (!writable) {
+      requestUpgrade();
+      return;
+    }
     const cleaned = body.slice(0, 400);
     const todays = notebook.reflections.find((entry) => localDateKey(entry.createdAt, "America/Toronto") === today);
     if (todays) {
-      onChange({
+      commit({
         ...notebook,
         reflections: notebook.reflections.map((entry) => (entry.id === todays.id ? { ...entry, body: cleaned, updatedAt: new Date().toISOString() } : entry)),
       });
@@ -166,7 +211,7 @@ export function StudyNotebook({
     if (notebook.reflections.length >= 100) return;
     const now = new Date().toISOString();
     const entry: StudyReflection = { id: crypto.randomUUID(), body: cleaned, createdAt: now, updatedAt: now };
-    onChange({ ...notebook, reflections: [entry, ...notebook.reflections] });
+    commit({ ...notebook, reflections: [entry, ...notebook.reflections] });
     setReflectionId(entry.id);
   }
 
@@ -177,10 +222,12 @@ export function StudyNotebook({
         note={activeNote}
         subjectName={activeNote ? subjectName(notebook, activeNote.subjectId) : ""}
         focusNoteId={focusNoteId}
+        writable={writable}
         onChange={(patch) => activeNote && updateNote(activeNote, patch)}
         onSubjectChange={(name) => activeNote && setNoteSubject(activeNote, name)}
         onAddNote={addNote}
         onRemoveNote={() => activeNote && removeNote(activeNote)}
+        onUpgrade={requestUpgrade}
         showEmptyButton={emptyNotes}
       />
     );
@@ -208,6 +255,22 @@ export function StudyNotebook({
         </div>
         <div className="notebook-book notebook-book-compact min-h-0 flex-1">
           <div className="notebook-leaf notebook-leaf-single">
+            {!writable && (
+              <div className="flex items-center gap-2 border-b border-[#7f93b2]/35 px-4 py-2.5 text-[#3b2a1e]" data-notebook-premium="locked">
+                <Lock className="size-3.5 shrink-0 text-[#8a6a3d]" aria-hidden="true" />
+                <p className="min-w-0 flex-1 font-heading text-xs leading-snug text-[#5a4336]">
+                  Preview only — writing notes is part of Premium. Your pages stay here if a subscription ends.
+                </p>
+                <button
+                  type="button"
+                  className="shrink-0 rounded-full bg-[#3b2a1e] px-2.5 py-1 font-heading text-[0.7rem] text-[#f3e6d0]"
+                  onClick={requestUpgrade}
+                  data-notebook-upgrade="true"
+                >
+                  Unlock with Premium
+                </button>
+              </div>
+            )}
             {section === "notes" && (
               emptyNotes ? (
                 renderNoteEditor()
@@ -221,6 +284,7 @@ export function StudyNotebook({
                     searching={searching}
                     activeSubjectId={activeSubject?.id ?? null}
                     activeNoteId={activeNote?.id ?? null}
+                    writable={writable}
                     onQuery={setQuery}
                     onSelectSubject={(id) => { setSubjectId(id); setNoteId(null); }}
                     onSelectNote={(note) => { setSubjectId(note.subjectId); setNoteId(note.id); }}
@@ -239,6 +303,7 @@ export function StudyNotebook({
                 days={days}
                 today={today}
                 blocks={notebook.blocks}
+                writable={writable}
                 onGoal={upsertDayGoal}
                 onDeadline={upsertDayDeadline}
               />
@@ -252,8 +317,10 @@ export function StudyNotebook({
                 studyLabel={activeReflection ? reflectionStudyLabel(reflectionDay, today, studyMinutes[reflectionDay] ?? 0) : ""}
                 minutes={studyMinutes[reflectionDay] ?? 0}
                 draft={activeReflection && localDateKey(activeReflection.createdAt, "America/Toronto") === today ? activeReflection.body : ""}
+                writable={writable}
                 onSave={saveReflection}
                 onSelect={setReflectionId}
+                onUpgrade={requestUpgrade}
               />
             )}
           </div>
@@ -271,6 +338,7 @@ function NotesIndex({
   searching,
   activeSubjectId,
   activeNoteId,
+  writable,
   onQuery,
   onSelectSubject,
   onSelectNote,
@@ -284,6 +352,7 @@ function NotesIndex({
   searching: boolean;
   activeSubjectId: string | null;
   activeNoteId: string | null;
+  writable: boolean;
   onQuery: (value: string) => void;
   onSelectSubject: (id: string) => void;
   onSelectNote: (note: StudyNote) => void;
@@ -326,11 +395,11 @@ function NotesIndex({
                     <span className="block">{note.title.trim() || "Untitled note"}</span>
                     {searching && name && <span className="block text-xs text-[#5a4336]">{name}</span>}
                   </button>
-                  {pendingId === note.id ? (
+                  {writable && (pendingId === note.id ? (
                     <ConfirmDelete onConfirm={() => { onRemoveNote(note); setPendingId(null); }} onCancel={() => setPendingId(null)} />
                   ) : (
                     <button type="button" className="text-xs text-[#5a4336]" onClick={() => setPendingId(note.id)} aria-label={`Delete ${note.title || "untitled note"}`}>Delete</button>
-                  )}
+                  ))}
                 </div>
               </li>
             );
@@ -345,19 +414,23 @@ function NoteEditor({
   note,
   subjectName,
   focusNoteId,
+  writable,
   onChange,
   onSubjectChange,
   onAddNote,
   onRemoveNote,
+  onUpgrade,
   showEmptyButton,
 }: {
   note: StudyNote | null;
   subjectName: string;
   focusNoteId: string | null;
+  writable: boolean;
   onChange: (patch: Partial<Pick<StudyNote, "title" | "body">>) => void;
   onSubjectChange: (name: string) => void;
   onAddNote: () => void;
   onRemoveNote: () => void;
+  onUpgrade: () => void;
   showEmptyButton: boolean;
 }) {
   const titleRef = useRef<HTMLInputElement>(null);
@@ -389,11 +462,19 @@ function NoteEditor({
   }, [note?.body]);
 
   function apply(edit: TextEdit) {
+    if (!writable) {
+      onUpgrade();
+      return;
+    }
     pendingSelection.current = { start: edit.selectionStart, end: edit.selectionEnd };
     onChange({ body: edit.value });
   }
 
   function format(kind: "bold" | "italic" | "list") {
+    if (!writable) {
+      onUpgrade();
+      return;
+    }
     const node = bodyRef.current;
     if (!note || !node) return;
     const edit = kind === "list"
@@ -404,18 +485,28 @@ function NoteEditor({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeading title={note ? "Note" : "My Notes"} dateLabel="" aside={note && saved ? <span className="text-xs tracking-wide text-[#5a4336]" role="status" data-saved="true">Saved</span> : null} />
+      <PageHeading title={note ? "Note" : "My Notes"} dateLabel="" aside={note && writable && saved ? <span className="text-xs tracking-wide text-[#5a4336]" role="status" data-saved="true">Saved</span> : null} />
       <div className="notebook-margin flex min-h-0 flex-1 flex-col px-4 py-2">
         {note ? (
           <>
-            <input ref={titleRef} value={note.title} onChange={(event) => onChange({ title: event.target.value.slice(0, 120) })} placeholder="Title" aria-label="Note title" data-note-title="true" className={`mb-2 w-full bg-transparent font-heading text-xl outline-none ${PLACEHOLDER}`} />
+            <input
+              ref={titleRef}
+              value={note.title}
+              readOnly={!writable}
+              onChange={(event) => onChange({ title: event.target.value.slice(0, 120) })}
+              placeholder="Title"
+              aria-label="Note title"
+              data-note-title="true"
+              className={`mb-2 w-full bg-transparent font-heading text-xl outline-none ${PLACEHOLDER} ${writable ? "" : "cursor-default"}`}
+            />
             <label className="mb-2 block">
               <span className="text-[0.65rem] tracking-wide text-[#5a4336]">Subject (optional)</span>
               <input
                 value={subjectDraft}
+                readOnly={!writable}
                 onChange={(event) => setSubjectDraft(event.target.value.slice(0, 40))}
-                onBlur={() => onSubjectChange(subjectDraft)}
-                onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); onSubjectChange(subjectDraft); } }}
+                onBlur={() => { if (writable) onSubjectChange(subjectDraft); }}
+                onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); if (writable) onSubjectChange(subjectDraft); } }}
                 placeholder="e.g. Biology"
                 aria-label="Note subject"
                 maxLength={40}
@@ -430,20 +521,21 @@ function NoteEditor({
               <button type="button" className="rounded px-1.5 py-0.5 font-heading text-sm text-[#3b2a1e] hover:bg-[#3b2a1e]/10" onClick={() => downloadText(noteExportName(note.title), noteExportText(note, subjectName || "General"))} data-export-note="true">
                 Export
               </button>
-              {confirming ? (
+              {writable && (confirming ? (
                 <ConfirmDelete onConfirm={() => { setConfirming(false); onRemoveNote(); }} onCancel={() => setConfirming(false)} />
               ) : (
                 <button type="button" className="rounded px-1.5 py-0.5 font-heading text-sm text-[#5a4336] hover:bg-[#3b2a1e]/10" onClick={() => setConfirming(true)} data-delete-note="true">
                   Delete
                 </button>
-              )}
+              ))}
             </div>
             <textarea
               ref={bodyRef}
               value={note.body}
+              readOnly={!writable}
               onChange={(event) => onChange({ body: event.target.value.slice(0, 8000) })}
               onKeyDown={(event) => {
-                if (!note) return;
+                if (!note || !writable) return;
                 const node = event.currentTarget;
                 if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "b") {
                   event.preventDefault();
@@ -484,6 +576,7 @@ function WeeklyPlan({
   days,
   today,
   blocks,
+  writable,
   onGoal,
   onDeadline,
 }: {
@@ -491,6 +584,7 @@ function WeeklyPlan({
   days: string[];
   today: string;
   blocks: PlanBlock[];
+  writable: boolean;
   onGoal: (day: string, goal: string) => void;
   onDeadline: (day: string, deadline: string) => void;
 }) {
@@ -511,6 +605,7 @@ function WeeklyPlan({
                   <span className="text-[0.65rem] tracking-wide text-[#5a4336]">Goal</span>
                   <input
                     value={block?.goal ?? ""}
+                    readOnly={!writable}
                     onChange={(event) => onGoal(day, event.target.value)}
                     placeholder="What should this day move forward?"
                     aria-label={`Goal for ${weekdayLabel(day)}`}
@@ -522,6 +617,7 @@ function WeeklyPlan({
                   <span className="text-[0.65rem] tracking-wide text-[#5a4336]">Deadline</span>
                   <input
                     value={block?.time ?? ""}
+                    readOnly={!writable}
                     onChange={(event) => onDeadline(day, event.target.value)}
                     placeholder="Optional — e.g. essay due"
                     aria-label={`Deadline for ${weekdayLabel(day)}`}
@@ -546,8 +642,10 @@ function ReflectionPage({
   studyLabel,
   minutes,
   draft,
+  writable,
   onSave,
   onSelect,
+  onUpgrade,
 }: {
   today: string;
   dateLabel: string;
@@ -556,8 +654,10 @@ function ReflectionPage({
   studyLabel: string;
   minutes: number;
   draft: string;
+  writable: boolean;
   onSave: (body: string) => void;
   onSelect: (id: string) => void;
+  onUpgrade: () => void;
 }) {
   const [text, setText] = useState(draft);
   useEffect(() => {
@@ -572,8 +672,9 @@ function ReflectionPage({
         {studyLabel && <p className="mb-2 text-xs text-[#5a4336]" data-study-time={minutes}>{studyLabel}</p>}
         <textarea
           value={text}
+          readOnly={!writable}
           onChange={(event) => setText(event.target.value.slice(0, 400))}
-          onBlur={() => { if (text.trim() || draft.trim()) onSave(text); }}
+          onBlur={() => { if (writable && (text.trim() || draft.trim())) onSave(text); }}
           placeholder={REFLECTION_PLACEHOLDER}
           aria-label="Today’s reflection"
           rows={3}
@@ -582,7 +683,7 @@ function ReflectionPage({
         <button
           type="button"
           className="mb-4 rounded-full bg-[#3b2a1e] px-3 py-1.5 font-heading text-sm text-[#f3e6d0]"
-          onClick={() => onSave(text)}
+          onClick={() => { if (writable) onSave(text); else onUpgrade(); }}
         >
           Save for today
         </button>

@@ -7,7 +7,11 @@ const files = (await readdir("migrations").catch(() => []))
   .sort();
 
 if (url === "" || files.length === 0) {
-  console.log("migrate: nothing to do");
+  if (process.env.SUPABASE_URL?.trim()) {
+    console.log("migrate: DATABASE_URL is empty. Apply supabase/migrations/*.sql in the Supabase SQL editor.");
+  } else {
+    console.log("migrate: nothing to do");
+  }
   process.exit(0);
 }
 

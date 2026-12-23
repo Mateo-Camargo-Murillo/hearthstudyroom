@@ -1,14 +1,15 @@
 import { getViewer, verifyLocalEmail } from "@/lib/auth";
-import { publicOrigin, sameOrigin, supabaseConfigured } from "@/lib/env";
+import { productionStoreReady, publicOrigin, sameOrigin, supabaseConfigured } from "@/lib/env";
 import { asRecord, bad, json, readJson } from "@/lib/http";
 import { rateLimit } from "@/lib/rate-limit";
 import { createSupabaseServer } from "@/lib/supabase/server";
 
 export async function POST(request: Request) {
   if (!sameOrigin(request)) return bad("forbidden", "This action has to come from Hearth.", 403);
+  if (!productionStoreReady()) return bad("unconfigured", "Email verification needs the production database.", 503);
   const viewer = await getViewer();
   if (!viewer) return bad("unauthorized", "Sign in to continue.", 401);
-  if (!rateLimit(`verify:${viewer.id}`, 8, 15 * 60 * 1000).ok) {
+  if (!(await rateLimit(`verify:${viewer.id}`, 8, 15 * 60 * 1000)).ok) {
     return bad("rate_limited", "Too many verification attempts.", 429);
   }
   const body = asRecord(await readJson(request));
