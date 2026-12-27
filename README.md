@@ -32,7 +32,7 @@ npm run typecheck
 npm run lint
 ```
 
-Copy `.env.example` to `.env.local` when you are ready to connect Supabase or Stripe. Leave the secrets empty and the free study room, local accounts, and the built-in database still work in local development. Checkout will explain that Stripe is not connected, and Premium stays locked.
+Copy `.env.example` to `.env.local` when you are ready to connect Supabase or Stripe. Leave the secrets empty and the free study room, local accounts, and the built-in database still work in local development. New local accounts open `/verify-email` and remain signed out until you click **Verify email in preview**. This simulated email is available only with the in-memory development database. Production uses Supabase to send verification emails. Checkout will explain that Stripe is not connected, and Premium stays locked.
 
 ## Plans
 

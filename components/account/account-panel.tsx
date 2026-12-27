@@ -66,10 +66,10 @@ export function AccountPanel() {
         <Button className="mt-3" onClick={() => void saveName(name)}>Save name</Button>
         <p className="mt-4 text-sm">{me.user.emailVerified ? "Email verified." : "Email not verified yet."}</p>
         {!me.user.emailVerified && me.authMode === "database" && (
-          <p className="mt-3 text-sm text-muted-foreground">Sign out and sign in again to confirm this account. No verification code is shown, because no email service is connected.</p>
+          <p className="mt-3 text-sm text-muted-foreground">Verify your email before using this account.</p>
         )}
         {!me.user.emailVerified && me.authMode === "supabase" && (
-          <Button className="mt-3" variant="outline" onClick={() => void resendEmail()}>Resend verification email</Button>
+          <Button className="mt-3" variant="outline" onClick={() => router.push("/verify-email")}>Verify email</Button>
         )}
       </section>
 
@@ -120,16 +120,6 @@ async function saveName(displayName: string) {
   });
   const payload = (await response.json()) as { message?: string };
   toast(response.ok ? "Name saved." : payload.message ?? "The name could not be saved.");
-}
-
-async function resendEmail() {
-  const response = await fetch("/api/auth/verify", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ action: "resend" }),
-  });
-  const payload = (await response.json()) as { message?: string };
-  toast(response.ok ? "Check your email for the verification link." : payload.message ?? "A new link could not be sent.");
 }
 
 async function portal() {

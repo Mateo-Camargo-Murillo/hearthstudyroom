@@ -76,7 +76,7 @@ export async function findSessionUser(tokenHash: string) {
      from sessions
      join users on users.id = sessions.user_id
      left join profiles on profiles.id = users.id
-     where sessions.token_hash = $1 and sessions.expires_at > now()`,
+     where sessions.token_hash = $1 and sessions.expires_at > now() and users.email_verified_at is not null`,
     [tokenHash],
   );
   return rows[0] ?? null;

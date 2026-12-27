@@ -14,7 +14,34 @@ export function LoginForm() {
   const next = safeNext(params.get("next"));
   return (
     <AuthShell title="Welcome back" subtitle="The room keeps your place once you are signed in.">
-      <form className="grid gap-3" onSubmit={(event) => void submit(event, "/api/auth/login", router, next)}>
+      {params.get("notice") === "verify" && (
+        <p className="mb-4 rounded-2xl border border-border bg-accent/40 px-4 py-3 text-sm leading-6">
+          If your email is verified, log in to open Hearth. If it is not verified yet, open the link in your email first.{" "}
+          <Link className="underline" href={`/verify-email?next=${encodeURIComponent(next)}`}>Resend verification email</Link>
+        </p>
+      )}
+      <form
+        className="grid gap-3"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          const body = { ...Object.fromEntries(new FormData(event.currentTarget)), next };
+          const response = await fetch("/api/auth/login", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          const payload = (await response.json()) as { message?: string; error?: string };
+          if (!response.ok) {
+            if (payload.error === "unverified") {
+              router.push(`/verify-email?next=${encodeURIComponent(next)}`);
+              return;
+            }
+            toast(payload.message ?? "That did not work.");
+            return;
+          }
+          router.push(next);
+        }}
+      >
         <Field name="email" label="Email" type="email" />
         <Field name="password" label="Password" type="password" />
         <Button className="h-11" type="submit">Log in</Button>
@@ -34,7 +61,7 @@ export function SignupForm() {
         className="grid gap-3"
         onSubmit={async (event) => {
           event.preventDefault();
-          const body = Object.fromEntries(new FormData(event.currentTarget));
+          const body = { ...Object.fromEntries(new FormData(event.currentTarget)), next };
           const response = await fetch("/api/auth/signup", {
             method: "POST",
             headers: { "content-type": "application/json" },
@@ -45,7 +72,17 @@ export function SignupForm() {
             toast(payload.message ?? "The account could not be created.");
             return;
           }
-          toast(payload.needsVerification ? "Account created. Verify your email before subscribing." : "Account created.");
+          if (payload.needsVerification !== false) {
+            try {
+              sessionStorage.setItem("hearth.verify.cooldown", String(Date.now() + 60_000));
+            } catch {
+              // The server still enforces the resend cooldown.
+            }
+            router.replace(`/verify-email?next=${encodeURIComponent(next)}`);
+            router.refresh();
+            return;
+          }
+          toast("Account created.");
           router.push(next);
         }}
       >
@@ -55,6 +92,7 @@ export function SignupForm() {
         <Button className="h-11" type="submit">Create account</Button>
       </form>
       <p className="mt-4 text-sm text-muted-foreground">Already have one? <Link className="underline" href={`/login?next=${encodeURIComponent(next)}`}>Log in</Link></p>
+      <p className="mt-2 text-sm text-muted-foreground"><Link className="underline" href="/study">Study without an account</Link></p>
     </AuthShell>
   );
 }
@@ -149,19 +187,6 @@ function Field({ name, label, type = "text" }: { name: string; label: string; ty
       <Input id={name} name={name} type={type} required className="h-10" autoComplete={name === "password" ? "current-password" : name} />
     </div>
   );
-}
-
-async function submit(event: React.FormEvent<HTMLFormElement>, url: string, router: ReturnType<typeof useRouter>, next: string) {
-  event.preventDefault();
-  const body = Object.fromEntries(new FormData(event.currentTarget));
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const payload = (await response.json()) as { message?: string };
-  if (!response.ok) toast(payload.message ?? "That did not work.");
-  else router.push(next);
 }
 
 function safeNext(value: string | null) {

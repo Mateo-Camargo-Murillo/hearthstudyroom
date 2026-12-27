@@ -22,7 +22,10 @@ export async function middleware(request: NextRequest) {
       },
     },
   });
-  await supabase.auth.getUser();
+  const { data } = await supabase.auth.getUser();
+  if (data.user && !data.user.email_confirmed_at) {
+    await supabase.auth.signOut({ scope: "local" });
+  }
   return response;
 }
 

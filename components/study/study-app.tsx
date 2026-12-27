@@ -12,7 +12,7 @@ import {
   Expand,
   Focus,
   LayoutGrid,
-  BookOpen,
+  Notebook,
   ListTodo,
   Lock,
   Moon,
@@ -1166,10 +1166,7 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
                 <DockButton label="Weather & Atmosphere" short="Weather" pressed={panel === "sounds"} onClick={() => openTool("sounds")}><CloudRain className="size-4" /></DockButton>
                 <DockButton label="Tasks" short="Tasks" pressed={panel === "tasks"} onClick={() => openTool("tasks")}><ListTodo className="size-4" /></DockButton>
                 <DockButton label="Notebook" short="Notes" pressed={notebookOpen} onClick={openNotebook}>
-                  <span className="relative grid place-items-center">
-                    <BookOpen className="size-4" />
-                    {!premium && <Lock className="absolute -top-1 -right-1.5 size-2.5 text-[#e7c27a]" aria-hidden="true" />}
-                  </span>
+                  <Notebook className="size-4" />
                 </DockButton>
                 <DockButton label="Study rooms" short="Rooms" pressed={panel === "rooms"} onClick={() => openTool("rooms")}><LayoutGrid className="size-4" /></DockButton>
                 <DockButton label="My Progress" short="My Progress" pressed={false} href="/dashboard"><BarChart3 className="size-4" /></DockButton>

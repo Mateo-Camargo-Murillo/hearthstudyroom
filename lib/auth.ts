@@ -33,7 +33,7 @@ async function localViewer(): Promise<Viewer | null> {
   const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return null;
   const row = await sqlRepo.findSessionUser(sha256(token));
-  if (!row) return null;
+  if (!row || !row.email_verified_at) return null;
   return {
     id: row.id,
     email: row.email,
@@ -45,7 +45,7 @@ async function localViewer(): Promise<Viewer | null> {
 async function supabaseViewer(): Promise<Viewer | null> {
   const supabase = await createSupabaseServer();
   const { data, error } = await supabase.auth.getUser();
-  if (error || !data.user) return null;
+  if (error || !data.user || !data.user.email_confirmed_at) return null;
   const display = await supabase.from("profiles").select("display_name").eq("id", data.user.id).maybeSingle();
   const metaName = typeof data.user.user_metadata?.display_name === "string" ? data.user.user_metadata.display_name : "";
   return {
@@ -71,9 +71,7 @@ export async function signUpLocal(input: { email: string; password: string; disp
     if (sqlRepo.isUniqueViolation(error)) return { error: "exists" as const };
     throw error;
   }
-  await sqlRepo.markEmailVerified(userId);
-  await startLocalSession(userId);
-  return { error: null, authMode: authMode() };
+  return { error: null, userId, authMode: authMode() };
 }
 
 export async function signInLocal(email: string, password: string) {
@@ -81,12 +79,14 @@ export async function signInLocal(email: string, password: string) {
   if (!user) return { error: "invalid" as const };
   const match = await verifyPassword(password, user.password_hash);
   if (!match) return { error: "invalid" as const };
-  if (!user.email_verified_at) await sqlRepo.markEmailVerified(user.id);
+  if (!user.email_verified_at) return { error: "unverified" as const, userId: user.id };
   await startLocalSession(user.id);
   return { error: null };
 }
 
-async function startLocalSession(userId: string) {
+export async function startLocalSession(userId: string) {
+  const user = await sqlRepo.findUserById(userId);
+  if (!user?.email_verified_at) throw new Error("email_not_verified");
   const token = randomToken();
   await sqlRepo.createSession(userId, sha256(token), new Date(Date.now() + THIRTY_DAYS * 1000));
   const jar = await cookies();
