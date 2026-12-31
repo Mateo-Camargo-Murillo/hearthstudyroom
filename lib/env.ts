@@ -46,6 +46,22 @@ export function stripeWebhookConfigured() {
   return Boolean(stripeSecret() && process.env.STRIPE_WEBHOOK_SECRET?.trim());
 }
 
+/** Resend API key. Server only. The same Resend account already sends Supabase Auth email. */
+export function resendApiKey() {
+  return process.env.RESEND_API_KEY?.trim() ?? "";
+}
+
+export function resendConfigured() {
+  return Boolean(resendApiKey());
+}
+
+/** Verified sender for contact notifications. Defaults to the Hearth domain already used with Resend. */
+export function contactFromEmail() {
+  return process.env.CONTACT_FROM_EMAIL?.trim() || "Hearth <beth.t@example.com>";
+}
+
+export const CONTACT_NOTIFY_EMAIL = "hearthstudyroom@gmail.com";
+
 export function authMode(): "supabase" | "database" {
   return supabaseConfigured() ? "supabase" : "database";
 }

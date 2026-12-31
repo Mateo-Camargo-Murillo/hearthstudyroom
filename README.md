@@ -113,7 +113,7 @@ A hosted Postgres `DATABASE_URL` can keep the built-in account store durable unt
 These are not finished, and they are labeled as such in the product:
 
 - The privacy policy, terms of service, and subscription policy match the current product.
-- The contact form stores a message in the database. It does not send email; replies go out from hearthstudyroom@gmail.com.
+- The contact form stores a message in the database and emails a copy to hearthstudyroom@gmail.com through Resend. Replies go out from that inbox. Production needs `RESEND_API_KEY`.
 - Environmental sounds are Mixkit field recordings, licensed for a commercial product. The file, creator, and license are in `public/sounds/CREDITS.md`. White noise and brown noise are still generated. Room art is original painted illustration in `public/rooms`. Replace a file with the same name if you commission different art. The paintings are the rooms; they are not CSS gradients.
 - Email verification and password reset need Supabase Auth and its confirmation emails. The built-in database does not send mail.
 - There is no social login, team plan, or native app.

@@ -28,7 +28,7 @@ export default function PrivacyPage() {
           Creating an account can move guest tasks into your account. Guest notebook pages stay in the browser until you sign in on that same browser.
         </p>
         <p>
-          The contact form stores the name, email, and message you send so we can reply.
+          The contact form stores the name, email, and message you send so we can reply. A copy of that message is emailed to hearthstudyroom@gmail.com through Resend.
         </p>
         <p>
           To slow down abuse, Hearth keeps a short-lived count for sign-in, sign-up, password reset, and contact requests.
