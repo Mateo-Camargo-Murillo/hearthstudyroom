@@ -55,9 +55,16 @@ export function resendConfigured() {
   return Boolean(resendApiKey());
 }
 
-/** Verified sender for contact notifications. Defaults to the Hearth domain already used with Resend. */
+const DEFAULT_CONTACT_FROM = "Hearth <noreply@hearthstudyroom.com>";
+
+/** Verified sender for contact notifications. Only hearthstudyroom.com is accepted. */
 export function contactFromEmail() {
-  return process.env.CONTACT_FROM_EMAIL?.trim() || "Hearth <beth.t@example.com>";
+  const configured = process.env.CONTACT_FROM_EMAIL?.trim() ?? "";
+  if (!configured) return DEFAULT_CONTACT_FROM;
+  const address = configured.match(/<([^>]+)>/)?.[1]?.trim() || configured;
+  const domain = address.split("@")[1]?.toLowerCase() ?? "";
+  if (domain === "hearthstudyroom.com") return configured;
+  return DEFAULT_CONTACT_FROM;
 }
 
 export const CONTACT_NOTIFY_EMAIL = "hearthstudyroom@gmail.com";

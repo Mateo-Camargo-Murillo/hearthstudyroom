@@ -14,7 +14,7 @@
 #   STRIPE_PRICE_MONTHLY
 #   STRIPE_PRICE_YEARLY
 #   RESEND_API_KEY             # server only; contact-form notifications
-#   CONTACT_FROM_EMAIL         # optional; defaults to Hearth <beth.t@example.com>
+#   CONTACT_FROM_EMAIL         # optional; defaults to Hearth <noreply@hearthstudyroom.com>
 #
 # Legacy SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY still work if the new
 # keys are unset. Prefer the publishable and secret keys for launch.
