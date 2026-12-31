@@ -73,7 +73,7 @@ import { StudyNotebook } from "@/components/study/study-notebook";
 import { emptyNotebook, focusMinutesByDay, formatTaskDue, groupDeskTasks, loadAccountNotebook, notesKey, parseNotebook, resolveNotebook, saveNotebook, torontoToday, type NotebookData } from "@/lib/notebook";
 import { localDateKey } from "@/lib/stats";
 import type { RoomPlateMap } from "@/lib/bedroom-plates";
-import { atmosphereFor, type SkyWeather, type TimeOfDay } from "@/lib/atmosphere";
+import { atmosphereFor, skyForRoom, type SkyWeather, type TimeOfDay } from "@/lib/atmosphere";
 
 type Me = {
   authMode: "supabase" | "database";
@@ -138,6 +138,7 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
   const user = me?.user ?? null;
   const premium = Boolean(me?.entitlement.premium);
   const room = getRoom(prefs.lastRoom) ?? ROOMS[0];
+  const sky = skyForRoom(room.id, weather);
 
   const load = useCallback(async () => {
     setError(null);
@@ -354,13 +355,15 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
   ambienceEnabledRef.current = ambienceEnabled;
   const weatherRef = useRef(weather);
   weatherRef.current = weather;
+  const skyRef = useRef(sky);
+  skyRef.current = sky;
   const musicOnRef = useRef(musicOn);
   musicOnRef.current = musicOn;
 
-  function startAmbience(sky = weatherRef.current) {
+  function startAmbience(next = weatherRef.current) {
     const engine = getSoundEngine();
     const roomId = getRoom(prefsRef.current.lastRoom)?.id ?? "rainy-bedroom";
-    const active = layersFor(roomId, sky, prefsRef.current, true, ambienceEnabledRef.current);
+    const active = layersFor(roomId, skyForRoom(roomId, next), prefsRef.current, true, ambienceEnabledRef.current);
     if (active.length === 0) {
       engine.stop();
       setAudioState("none");
@@ -651,7 +654,7 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
       return;
     }
     const engine = getSoundEngine();
-    const automatic = prefsRef.current.activeSounds.length === 0 && ambienceEnabledRef.current && ambienceBed(room.id, weatherRef.current)?.id === id;
+    const automatic = prefsRef.current.activeSounds.length === 0 && ambienceEnabledRef.current && ambienceBed(room.id, skyRef.current)?.id === id;
     if (automatic) {
       ambienceEnabledRef.current = false;
       setAmbienceEnabled(false);
@@ -841,7 +844,7 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
         roomId={room.id}
         priority
         motion={motion}
-        weather={weather}
+        weather={sky}
         time={timeOfDay}
         bedroomPlates={roomPlates?.[room.id]}
       />
@@ -960,12 +963,12 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
                   </div>
                   <div className="space-y-1">
                     <p id="weather-label" className="text-xs text-[#f6efe4]/70">Weather</p>
-                    <div role="radiogroup" aria-labelledby="weather-label" className={`grid gap-1 rounded-2xl border border-[#e7c27a]/25 p-1 ${atmosphereFor(room.id).precip === "cloud" ? "grid-cols-2" : "grid-cols-3"}`}>
+                    <div role="radiogroup" aria-labelledby="weather-label" className={`grid gap-1 rounded-2xl border border-[#e7c27a]/25 p-1 ${atmosphereFor(room.id).precip === "cloud" ? "grid-cols-1" : "grid-cols-3"}`}>
                       {(atmosphereFor(room.id).precip === "cloud"
-                        ? ([["clear", "Clear"], ["light", "Cloudy"]] as const)
+                        ? ([["clear", "Clear"]] as const)
                         : (["clear", "light", "heavy"] as const).map((choice, index) => [choice, atmosphereFor(room.id).labels[index]] as const)
                       ).map(([choice, label]) => {
-                        const picked = atmosphereFor(room.id).precip === "cloud" ? weather !== "clear" ? "light" : "clear" : weather;
+                        const picked = sky;
                         return (
                           <button
                             key={choice}
@@ -973,7 +976,10 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
                             role="radio"
                             aria-checked={picked === choice}
                             className={`rounded-xl px-1.5 py-2 text-xs ${picked === choice ? "bg-[#e7c27a] text-[#1a120c]" : "text-[#f6efe4]/80"}`}
-                            onClick={() => setStoredWeather(choice)}
+                            onClick={() => {
+                              if (atmosphereFor(room.id).precip === "cloud") return;
+                              setStoredWeather(choice);
+                            }}
                           >
                             {label}
                           </button>
@@ -982,7 +988,7 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
                     </div>
                     <p className="text-xs text-[#f6efe4]/65" data-audio-state={audioState}>
                       {audioState === "running"
-                        ? `${getSound(layersFor(room.id, weather, prefs, premium, ambienceEnabled)[0]?.id ?? "")?.name ?? "The room"} is playing.`
+                        ? `${getSound(layersFor(room.id, sky, prefs, premium, ambienceEnabled)[0]?.id ?? "")?.name ?? "The room"} is playing.`
                         : "Sound is off until you tap the speaker in the corner. The browser blocks it otherwise."}
                     </p>
                   </div>
@@ -1027,7 +1033,7 @@ export function StudyApp({ roomPlates }: { roomPlates?: RoomPlateMap }) {
                     <p className="text-xs text-[#f6efe4]/65">The room plays its weather on its own. These sounds replace it when you press play.</p>
                     {SOUNDS.map((sound) => {
                       const locked = sound.premium && !premium;
-                      const bed = ambienceBed(room.id, weather);
+                      const bed = ambienceBed(room.id, sky);
                       const automatic = prefs.activeSounds.length === 0 && ambienceEnabled && bed?.id === sound.id;
                       const on = prefs.activeSounds.includes(sound.id) || (automatic && !locked);
                       return (

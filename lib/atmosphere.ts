@@ -156,6 +156,11 @@ export function atmosphereFor(roomId: string) {
   return ATMOSPHERE[roomId] ?? ATMOSPHERE["rainy-bedroom"];
 }
 
+/** The observatory stays clear. Other rooms keep the weather the visitor chose. */
+export function skyForRoom(roomId: string, weather: SkyWeather): SkyWeather {
+  return atmosphereFor(roomId).precip === "cloud" ? "clear" : weather;
+}
+
 export function lightFor(roomId: string, time: TimeOfDay | null) {
   const spec = atmosphereFor(roomId);
   const active = time ?? spec.native;
